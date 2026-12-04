@@ -16,8 +16,8 @@ if (SHOT) document.body.classList.add('shot');
 
 // the two versions (same table as main.js): each has its own Blender look and world light strength
 const VERS = {
-  1: { glb: 'assets/podm_v1.glb?v=94c7456f6d', scene: 'assets/scene_podm_v1.json?v=94c7456f6d', look: { c: 1.15, s: 1.05 }, label: 'v1' },
-  2: { glb: 'assets/podm_v2.glb?v=94c7456f6d', scene: 'assets/scene_podm_v2.json?v=94c7456f6d', look: { c: 1.0, s: 1.0 }, label: 'v2' },
+  1: { glb: 'assets/podm_v1.glb?v=19a0f1cfa9', scene: 'assets/scene_podm_v1.json?v=44556736c5', look: { c: 1.15, s: 1.05 }, label: 'v1' },
+  2: { glb: 'assets/podm_v2.glb?v=e56f2b83e6', scene: 'assets/scene_podm_v2.json?v=8b11b46711', look: { c: 1.0, s: 1.0 }, label: 'v2' },
 };
 const ORDER = Object.keys(VERS);
 let current = ORDER.includes(Q.get('v')) ? Q.get('v') : ORDER[0];

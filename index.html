@@ -8,7 +8,9 @@
 <title>PODM · Body type</title>
 <style>
   :root { --gold: #c1973a; --ink: #121212; --muted: #7b7772; --card: #f6f1ea; --line: #eeeae4;
-    --peek: 114px; --sheet-h: clamp(340px, 45dvh, 440px); --safe-b: env(safe-area-inset-bottom, 0px); }
+    --peek: 114px; --safe-b: env(safe-area-inset-bottom, 0px);
+    /* tall enough for the handle, the tabs, one row of cards and the Next button; taller on a tall screen */
+    --sheet-h: max(calc(232px + (min(100vw, 480px) - 64px) / 3), min(44dvh, 440px)); }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: #e4d9cb; overflow: hidden; overscroll-behavior: none; color: var(--ink); touch-action: manipulation;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
@@ -51,7 +53,9 @@
   #tabs button::after { content: ""; position: absolute; left: 50%; bottom: -1px; width: 46px; height: 4px; margin-left: -23px; border-radius: 4px;
     background: var(--gold); transform: scaleX(0); }
   #tabs button[aria-selected="true"]::after { transform: scaleX(1); }
-  #grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); align-content: start; gap: 14px; padding: 18px 18px 8px; }
+  #grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); align-content: start; gap: 14px; padding: 18px 18px 8px;
+    scrollbar-width: none; touch-action: pan-y; }
+  #grid::-webkit-scrollbar { display: none; }
   .card { position: relative; aspect-ratio: 1; border-radius: 20px; background: var(--card); transition: transform .15s, box-shadow .2s; }
   .card:active { transform: scale(.97); }
   .card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block;
@@ -133,6 +137,6 @@
     <button id="next">Next</button>
   </section>
 </div>
-<script type="module" src="./app.js?v=94c7456f6d"></script>
+<script type="module" src="./app.js?v=686b65a661"></script>
 </body>
 </html>
