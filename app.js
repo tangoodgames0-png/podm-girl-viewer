@@ -19,7 +19,7 @@ if (SHOT) document.body.classList.add('shot');
 // v2 was taken out on the user's request (2026-12-04). To show a version again, add its line back, e.g.
 //   2: { glb: <v2 glb path>, scene: <v2 scene json path>, look: { c: 1.0, s: 1.0 }, label: 'v2' },
 const VERS = {
-  1: { glb: 'assets/podm_v1.glb?v=ee2900bcc1', scene: 'assets/scene_podm_v1.json?v=d407c066de', look: { c: 1.15, s: 1.05 }, label: 'v1' },
+  1: { glb: 'assets/podm_v1.glb?v=569efae9ff', scene: 'assets/scene_podm_v1.json?v=0804b7e877', look: { c: 1.15, s: 1.05 }, label: 'v1' },
 };
 const ORDER = Object.keys(VERS);
 let current = ORDER.includes(Q.get('v')) ? Q.get('v') : ORDER[0];
@@ -27,12 +27,27 @@ let current = ORDER.includes(Q.get('v')) ? Q.get('v') : ORDER[0];
 // hairstyles of the Hair tab: the model's own hair first, then stand-alone hair files.
 // A hair file = the character's armature (same bone names and rest pose as podm_v1.glb) + one skinned mesh with "Hair" in its
 // material name, no animation. The page binds that mesh to the character's bones by name and hides the model's own hair.
+// Bones that only the hair file has (the braid chains) are added under their parent bone in the character.
 // A file that is missing or fails to load is left out of the tab (window.__info.hairMissing lists it).
+// spring: bone chains that swing on their own (made by tools/braid_rig.py in Blender): each chain hangs from the head,
+// follows its rest shape a little (stiffness), swings back slowly (drag), and is kept off the back by spheres
+// (collider centres in the rest pose, three.js metres, fixed to the named CC_Base_ bone).
+const BRAID_SPRING = {
+  chains: ['Braid_L_', 'Braid_R_'], stiffness: 0.9, drag: 0.3, gravity: 0.45, hit: 0.028, r: 0.07,
+  colliders: [
+    ['NeckTwist01', 0.04, 0.905, -0.014], ['Spine02', 0.054, 0.902, -0.011], ['Spine02', 0.059, 0.893, -0.011],
+    ['Spine02', 0.082, 0.889, -0.01], ['Spine02', 0.061, 0.885, -0.01], ['Spine02', 0.049, 0.861, -0.007],
+    ['Spine02', 0.044, 0.842, -0.004], ['Spine02', 0.033, 0.821, -0.002],
+    ['NeckTwist01', -0.025, 0.921, -0.01], ['Spine02', -0.05, 0.902, -0.011], ['Spine02', -0.057, 0.893, -0.011],
+    ['Spine02', -0.061, 0.894, -0.011], ['Spine02', -0.055, 0.882, -0.01], ['Spine02', -0.046, 0.862, -0.007],
+    ['Spine02', -0.039, 0.841, -0.005], ['Spine02', -0.032, 0.821, -0.002],
+  ],
+};
 const HAIRS = [
   { id: 'bun', label: 'Bun' },
-  { id: 'ponytail', label: 'Ponytail', glb: 'assets/hair_ponytail.glb?v=c2308d4396' },
+  { id: 'ponytail', label: 'Ponytail', glb: 'assets/hair_ponytail.glb?v=fc668d4f2b' },
   { id: 'bob', label: 'Bob', glb: 'assets/hair_bob.glb?v=860fc8712c' },
-  { id: 'braids', label: 'Braids', glb: 'assets/hair_braids.glb?v=98e8449701' },
+  { id: 'braids', label: 'Braids', glb: 'assets/hair_braids.glb?v=303f95f685', spring: BRAID_SPRING },
 ];
 info.hairs = ['bun']; info.hairMissing = [];
 
@@ -315,18 +330,31 @@ async function loadVersion(k, onProgress) {
   };
   info.loaded.push(k);
   return (loaded[k] = { k, model, meshes, mixer, duration: duration || 1, syncBlink, parts, focus, headBone, headOff, hairOff, headBox, height, pop: 1,
-    U, hair, hairs: {}, hairSel: 'bun' });
+    U, hair, hairs: {}, springs: {}, hairSel: 'bun' });
 }
 
 // ---------- hairstyles ----------
+// a bone that only the hair file has (e.g. a braid chain): a copy goes under the same parent bone in the character
+function adoptBone(L, b) {
+  const have = L.model.getObjectByName(b.name);
+  if (have) return have;
+  if (!b.parent || !b.parent.isBone) return null;
+  const parent = adoptBone(L, b.parent);
+  if (!parent) return null;
+  const o = new THREE.Bone();
+  o.name = b.name; o.position.copy(b.position); o.quaternion.copy(b.quaternion); o.scale.copy(b.scale);
+  parent.add(o);
+  return o;
+}
 // bind the skinned hair mesh of a hair file to the character's own bones (by name), so it follows the animation
-function attachHair(L, id, gltf) {
+function attachHair(L, id, gltf, spring) {
   let src = null;
   gltf.scene.traverse((o) => { if (!src && o.isSkinnedMesh && /Hair/i.test(`${o.material.name} ${o.name}`)) src = o; });
   if (!src) throw new Error('no skinned hair mesh in the file');
-  const bones = src.skeleton.bones.map((b) => L.model.getObjectByName(b.name));
+  const bones = src.skeleton.bones.map((b) => adoptBone(L, b));
   const lost = src.skeleton.bones.filter((b, i) => !bones[i]).map((b) => b.name);
   if (lost.length) throw new Error(`bones not in the character: ${lost.slice(0, 5).join(', ')}`);
+  if (spring) L.springs[id] = new SpringHair(L, gltf.scene, spring);
   src.removeFromParent();
   src.bind(new THREE.Skeleton(bones, src.skeleton.boneInverses.map((m) => m.clone())), src.bindMatrix.clone());
   src.castShadow = true; src.receiveShadow = true; src.frustumCulled = false;
@@ -339,15 +367,73 @@ function attachHair(L, id, gltf) {
 }
 function setHair(L, id) {
   if (id !== 'bun' && !L.hairs[id]) return;
+  const changed = L.hairSel !== id;
   L.hairSel = id;
   if (L.hair) L.hair.visible = id === 'bun';
   for (const [k, m] of Object.entries(L.hairs)) m.visible = k === id;
+  if (changed && L.springs[id]) L.springs[id].reset(90);                 // start from the rest shape, already hanging
+}
+
+// spring hair (VRM-style spring bones): every bone of a chain has a tail point that keeps its speed (minus drag),
+// is pulled toward the bone's rest direction (stiffness) and down (gravity), stays at the bone's length, and is pushed
+// out of the collider spheres. The bone then turns to point at its tail. Fixed 60 Hz steps, so it runs the same at any frame rate.
+const SPRING_STEP = 1 / 60, _sh = new THREE.Vector3(), _st = new THREE.Vector3(), _sd = new THREE.Vector3(), _sq = new THREE.Quaternion(),
+  _sq2 = new THREE.Quaternion(), _sm = new THREE.Matrix4(), DOWN = new THREE.Vector3(0, -1, 0);
+class SpringHair {
+  constructor(L, rest, cfg) {
+    this.L = L; this.cfg = cfg; this.acc = 0;
+    rest.updateMatrixWorld(true);                                        // the hair file stands in the rest pose
+    this.cols = cfg.colliders.map(([bone, x, y, z]) => {
+      const name = `CC_Base_${bone}`, rb = rest.getObjectByName(name);
+      return { bone: L.model.getObjectByName(name), off: new THREE.Vector3(x, y, z).applyMatrix4(_sm.copy(rb.matrixWorld).invert()), w: new THREE.Vector3() };
+    });
+    this.chains = cfg.chains.map((prefix) => {
+      const bones = [];
+      L.model.traverse((o) => { if (o.isBone && o.name.startsWith(prefix)) bones.push(o); });
+      bones.sort((a, b) => a.name.localeCompare(b.name));
+      return bones.map((b, i) => {
+        const tail = (bones[i + 1] || b).position.clone();             // last bone: same length and direction as the one before
+        return { b, q0: b.quaternion.clone(), tail, axis: tail.clone().normalize(), cur: new THREE.Vector3(), prev: new THREE.Vector3() };
+      });
+    });
+  }
+  reset(settle = 0) {
+    for (const ch of this.chains) for (const j of ch) j.b.quaternion.copy(j.q0);
+    this.L.model.updateMatrixWorld(true);
+    for (const ch of this.chains) for (const j of ch) { j.cur.copy(j.tail).applyMatrix4(j.b.matrixWorld); j.prev.copy(j.cur); }
+    for (let i = 0; i < settle; i++) this.step(SPRING_STEP);
+  }
+  update(dt) {                                                           // after the animation pose, before the draw
+    this.L.model.updateMatrixWorld(true);
+    this.acc = Math.min(this.acc + dt, SPRING_STEP * 6);
+    while (this.acc >= SPRING_STEP) { this.step(SPRING_STEP); this.acc -= SPRING_STEP; }
+  }
+  step(dt) {
+    const { stiffness, drag, gravity, hit, r } = this.cfg, R = r + hit;
+    for (const c of this.cols) c.w.copy(c.off).applyMatrix4(c.bone.matrixWorld);
+    for (const ch of this.chains) for (const j of ch) {
+      const b = j.b, head = _sh.setFromMatrixPosition(b.matrixWorld);
+      b.parent.getWorldQuaternion(_sq).multiply(j.q0);                   // the bone's rest turn in the world
+      const len = _st.copy(j.tail).applyMatrix4(b.matrixWorld).distanceTo(head);
+      const next = _st.copy(j.cur).sub(j.prev).multiplyScalar(1 - drag).add(j.cur)
+        .addScaledVector(_sd.copy(j.axis).applyQuaternion(_sq), stiffness * dt).addScaledVector(DOWN, gravity * dt);
+      next.sub(head).setLength(len).add(head);
+      for (const c of this.cols) {
+        const d = _sd.copy(next).sub(c.w), l = d.length();
+        if (l < R) { next.copy(c.w).addScaledVector(d, R / Math.max(l, 1e-6)); next.sub(head).setLength(len).add(head); }
+      }
+      j.prev.copy(j.cur); j.cur.copy(next);
+      const to = _sd.copy(next).sub(head).applyQuaternion(_sq.invert()).normalize();
+      b.quaternion.copy(j.q0).multiply(_sq2.setFromUnitVectors(j.axis, to));
+      b.updateMatrixWorld(true);
+    }
+  }
 }
 async function loadHairs(L) {
   for (const h of HAIRS) {
     if (!h.glb) continue;
     try {
-      attachHair(L, h.id, await gltfLoader.loadAsync(h.glb));
+      attachHair(L, h.id, await gltfLoader.loadAsync(h.glb), h.spring);
       info.hairs.push(h.id);
       queueHairThumb(L, h.id);
       if (wantHair === h.id) { setHair(L, h.id); wantHair = null; }
@@ -605,6 +691,7 @@ renderer.setAnimationLoop((now) => {
   while (jobs.length) { jobs.shift()(); renderGrid(); }
   const L = loaded[current];
   L.mixer.setTime(clock % L.duration); L.syncBlink();
+  if (L.springs[L.hairSel]) L.springs[L.hairSel].update(real);          // real time: the braids still settle when paused
   if (L.pop < 1) {                                                      // small "pop" when the body type changes
     L.pop = Math.min(1, L.pop + dt / 0.32);
     const e = 1 - Math.pow(1 - L.pop, 3);
