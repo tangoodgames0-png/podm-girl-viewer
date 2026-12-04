@@ -19,7 +19,7 @@ if (SHOT) document.body.classList.add('shot');
 // v2 was taken out on the user's request (2026-12-04). To show a version again, add its line back, e.g.
 //   2: { glb: <v2 glb path>, scene: <v2 scene json path>, look: { c: 1.0, s: 1.0 }, label: 'v2' },
 const VERS = {
-  1: { glb: 'assets/podm_v1.glb?v=22113e328b', scene: 'assets/scene_podm_v1.json?v=6b7ea2caae', look: { c: 1.15, s: 1.05 }, label: 'v1' },
+  1: { glb: 'assets/podm_v1.glb?v=ee2900bcc1', scene: 'assets/scene_podm_v1.json?v=d407c066de', look: { c: 1.15, s: 1.05 }, label: 'v1' },
 };
 const ORDER = Object.keys(VERS);
 let current = ORDER.includes(Q.get('v')) ? Q.get('v') : ORDER[0];
