@@ -2,7 +2,8 @@
 // It loads the same files as the technical viewer (index.html / main.js): assets/podm_v*.glb + assets/scene_podm_v*.json,
 // and uses the same lights and colour pipeline. Only the stage, the camera and the UI differ.
 // ?v=1|2 start version  ?hair=bun|ponytail|bob|braids start hairstyle
-// test hooks: ?shot (no UI) &t=4.2 (fixed time) &az=30 (degrees) &focus=body|face|hair|tops|bottoms|shoes
+// test hooks: ?shot (no UI) &t=4.2 (fixed time in the animation) &az=30 (degrees) &focus=body|face|hair|tops|bottoms|shoes
+//   &speed=0.6 (idle speed, default VERS[..].speed)
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -18,8 +19,10 @@ if (SHOT) document.body.classList.add('shot');
 // the versions to show (same table as main.js): each has its own Blender look and world light strength.
 // v2 was taken out on the user's request (2026-12-04). To show a version again, add its line back, e.g.
 //   2: { glb: <v2 glb path>, scene: <v2 scene json path>, look: { c: 1.0, s: 1.0 }, label: 'v2' },
+// speed: how fast the body plays its idle (1 = as made; the user found Idle_F_Toon too fast, 2026-12-04).
+// Blinks always play at real speed. ?speed=0.6 to try another speed.
 const VERS = {
-  1: { glb: 'assets/podm_v1.glb?v=569efae9ff', scene: 'assets/scene_podm_v1.json?v=0804b7e877', look: { c: 1.15, s: 1.05 }, label: 'v1' },
+  1: { glb: 'assets/podm_v1.glb?v=feae4e1c3e', scene: 'assets/scene_podm_v1.json?v=629b3e540e', look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75 },
 };
 const ORDER = Object.keys(VERS);
 let current = ORDER.includes(Q.get('v')) ? Q.get('v') : ORDER[0];
@@ -319,9 +322,24 @@ async function loadVersion(k, onProgress) {
   };
   const hairOff = headBone ? focus.hair.c.clone().sub(headBone.getWorldPosition(new THREE.Vector3())) : null;
 
+  // the body tracks play at the version's speed, the blink tracks (morph weights) at real speed
   const mixer = new THREE.AnimationMixer(model);
+  const speed = Number(Q.get('speed')) || V.speed || 1;
+  const bodyActs = [], faceActs = [];
   let duration = 0;
-  for (const clip of gltf.animations) { mixer.clipAction(clip).play(); duration = Math.max(duration, clip.duration); }
+  for (const clip of gltf.animations) {
+    const face = clip.tracks.filter((t) => t.name.endsWith('.morphTargetInfluences'));
+    const body = clip.tracks.filter((t) => !t.name.endsWith('.morphTargetInfluences'));
+    if (body.length) { const a = mixer.clipAction(new THREE.AnimationClip(`${clip.name}_body`, clip.duration, body)); a.play(); bodyActs.push(a); }
+    if (face.length) { const a = mixer.clipAction(new THREE.AnimationClip(`${clip.name}_face`, clip.duration, face)); a.play(); faceActs.push(a); }
+    duration = Math.max(duration, clip.duration);
+  }
+  // t = seconds on the page clock; the body is at t * speed in its own loop
+  const pose = (t) => {
+    for (const a of bodyActs) a.time = (t * speed) % a.getClip().duration;
+    for (const a of faceActs) a.time = t % a.getClip().duration;
+    mixer.update(0);
+  };
   const iL = blinkMesh && blinkMesh.morphTargetDictionary ? blinkMesh.morphTargetDictionary.eyeBlinkLeft : undefined;
   const iR = blinkMesh && blinkMesh.morphTargetDictionary ? blinkMesh.morphTargetDictionary.eyeBlinkRight : undefined;
   const syncBlink = () => {
@@ -329,7 +347,7 @@ async function loadVersion(k, onProgress) {
     for (const [o, eb] of eyeDarks) eb.value = o.morphTargetInfluences[0];
   };
   info.loaded.push(k);
-  return (loaded[k] = { k, model, meshes, mixer, duration: duration || 1, syncBlink, parts, focus, headBone, headOff, hairOff, headBox, height, pop: 1,
+  return (loaded[k] = { k, model, meshes, mixer, pose, speed, duration: duration || 1, syncBlink, parts, focus, headBone, headOff, hairOff, headBox, height, pop: 1,
     U, hair, hairs: {}, springs: {}, hairSel: 'bun' });
 }
 
@@ -538,7 +556,7 @@ function snapshot(L, { only, box, az, pol, pad }) {
   const wasVisible = L.model.visible;
   L.model.visible = true;
   if (only) { for (const o of L.meshes) hide(o); only.visible = true; }
-  L.mixer.setTime(0); L.syncBlink();
+  L.pose(0); L.syncBlink();
   const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
   const d = (Math.max(s.y, s.x, s.z * 0.7) * pad) / (2 * Math.tan(rad(thumbCam.fov / 2)));
   thumbCam.position.set(c.x + d * Math.sin(az) * Math.sin(pol), c.y + d * Math.cos(pol), c.z + d * Math.cos(az) * Math.sin(pol));
@@ -665,7 +683,7 @@ function pick(k) {
 }
 
 // ---------- start: the chosen version first, the other one in the background ----------
-let clock = Number(Q.get('t') || 0);
+let clock = Number(Q.get('t') || 0) / (Number(Q.get('speed')) || VERS[current].speed || 1);   // &t = time in the animation
 const playing = !Q.has('t') && !Q.has('paused');
 renderGrid();
 try {
@@ -690,7 +708,7 @@ renderer.setAnimationLoop((now) => {
   if (!pointers.size && Math.abs(spin) > 0.01) { goal.az += spin * dt; spin *= Math.exp(-dt * 4.5); }
   while (jobs.length) { jobs.shift()(); renderGrid(); }
   const L = loaded[current];
-  L.mixer.setTime(clock % L.duration); L.syncBlink();
+  L.pose(clock); L.syncBlink();
   if (L.springs[L.hairSel]) L.springs[L.hairSel].update(real);          // real time: the braids still settle when paused
   if (L.pop < 1) {                                                      // small "pop" when the body type changes
     L.pop = Math.min(1, L.pop + dt / 0.32);
@@ -702,7 +720,7 @@ renderer.setAnimationLoop((now) => {
   if (++frames === 3) info.ready = true;
 });
 
-if (Q.has('debug')) window.__podm = { THREE, scene, loaded };           // test hook: inspect the models from the console
+if (Q.has('debug')) window.__podm = { THREE, scene, loaded, renderer, camera };   // test hook: inspect the models / measure draw cost from the console
 await loadHairs(loaded[current]);                                      // hairstyles of the shown character, in the background
 for (const k of ORDER) {
   if (loaded[k]) continue;
