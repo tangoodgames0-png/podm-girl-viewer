@@ -19,7 +19,7 @@ if (SHOT) document.body.classList.add('shot');
 // v2 was taken out on the user's request (2026-12-04). To show a version again, add its line back, e.g.
 //   2: { glb: <v2 glb path>, scene: <v2 scene json path>, look: { c: 1.0, s: 1.0 }, label: 'v2' },
 const VERS = {
-  1: { glb: 'assets/podm_v1.glb?v=c5b6367e7a', scene: 'assets/scene_podm_v1.json?v=4f8c0c7150', look: { c: 1.15, s: 1.05 }, label: 'v1' },
+  1: { glb: 'assets/podm_v1.glb?v=8b2be493bb', scene: 'assets/scene_podm_v1.json?v=12f4f12541', look: { c: 1.15, s: 1.05 }, label: 'v1' },
 };
 const ORDER = Object.keys(VERS);
 let current = ORDER.includes(Q.get('v')) ? Q.get('v') : ORDER[0];
@@ -59,6 +59,7 @@ renderer.setClearColor(0x000000, 0);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.CustomToneMapping;
 renderer.shadowMap.enabled = true;
+renderer.debug.checkShaderErrors = false;   // no blocking shader-log reads (compile errors still show in the console)
 renderer.shadowMap.type = THREE.PCFShadowMap;
 RectAreaLightUniformsLib.init();
 const scene = new THREE.Scene();
@@ -585,6 +586,8 @@ try {
   const first = await loadVersion(current, (p) => { prog.style.width = `${Math.round(p * 100)}%`; });
   queueThumbs(first, true);
   show(current);
+  first.model.visible = true; updateCamera(0, true);
+  await renderer.compileAsync(scene, camera);   // compile every shader in parallel before the first frame (was a 3.5-4 s freeze on the first draw)
   if (TABS.includes(Q.get('focus'))) setTab(Q.get('focus'));
   if (Q.get('focus') === 'face') setZoom(1);
   updateCamera(0, true);
