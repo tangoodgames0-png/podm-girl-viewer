@@ -77,7 +77,8 @@
     gap: 12px; text-align: center; color: #8b7a66; font-weight: 600; font-size: 14px; transition: opacity .4s; }
   #loading .track { width: 180px; height: 5px; border-radius: 5px; background: rgba(120, 90, 50, .14); overflow: hidden; }
   #loading i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--gold); transition: width .2s; }
-  #loading.done { opacity: 0; pointer-events: none; }
+  /* hidden for screen readers too once the fade ends, so "Loading…" is not read out after the model shows */
+  #loading.done { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .4s, visibility 0s .4s; }
 
   body.shot .top, body.shot #sheet, body.shot #loading, body.shot .spark { display: none !important; }
   @media (prefers-reduced-motion: reduce) { .spark { animation: none; } #sheet { transition: none; } }
@@ -136,6 +137,6 @@
     <button id="next">Next</button>
   </section>
 </div>
-<script type="module" src="./app.js?v=c58f9da8ec"></script>
+<script type="module" src="./app.js?v=93ac0384b5"></script>
 </body>
 </html>
