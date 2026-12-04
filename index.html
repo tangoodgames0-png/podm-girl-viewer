@@ -45,10 +45,10 @@
   #sheet.collapsed { transform: translateY(calc(var(--sheet-h) - var(--peek))); }
   #grab { flex: none; height: 30px; display: grid; place-items: center; width: 100%; touch-action: none; }
   #grab i { width: 44px; height: 5px; border-radius: 5px; background: #c9c5c0; }
-  #tabs { flex: none; height: 84px; display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
+  #tabs { flex: none; height: 84px; display: grid; grid-template-columns: repeat(5, 1fr); border-bottom: 1px solid var(--line); }
   #tabs button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding-bottom: 8px;
-    color: var(--muted); font-weight: 600; font-size: 15px; }
-  #tabs svg { width: 30px; height: 30px; }
+    color: var(--muted); font-weight: 600; font-size: 14px; white-space: nowrap; letter-spacing: -.01em; }
+  #tabs svg { width: 28px; height: 28px; }
   #tabs button[aria-selected="true"] { color: var(--ink); font-weight: 800; }
   #tabs button::after { content: ""; position: absolute; left: 50%; bottom: -1px; width: 46px; height: 4px; margin-left: -23px; border-radius: 4px;
     background: var(--gold); transform: scaleX(0); }
@@ -120,6 +120,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12.5" r="7.3"/><path d="M4.9 11c2.7-.2 4.8-1.5 6.3-3.8 1.6 2.4 4.1 3.7 7.2 3.9"/><path d="M9.2 15.3c.8.8 1.7 1.2 2.8 1.2s2-.4 2.8-1.2"/></svg>
         <span>Body type</span>
       </button>
+      <button role="tab" data-tab="hair" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6.2 15.5C4.6 9.6 7.4 4.6 12 4.6s7.4 5 5.8 10.9"/><path d="M7.4 10.6c2.6-.4 4.6-1.8 5.9-4.1.9 2 2.4 3.4 4.4 4"/><path d="M6.2 15.5c.2 2.3 1.2 3.9 2.6 4.6M17.8 15.5c-.2 2.3-1.2 3.9-2.6 4.6"/><circle cx="12" cy="13.6" r="0.1"/></svg>
+        <span>Hair</span>
+      </button>
       <button role="tab" data-tab="tops" aria-selected="false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 4 3.5 6.6l1.7 4.2 2.6-1V20h8.4V9.8l2.6 1 1.7-4.2L15.5 4c-.6 1.4-1.9 2.1-3.5 2.1S9.1 5.4 8.5 4z"/></svg>
         <span>Tops</span>
@@ -137,6 +141,6 @@
     <button id="next">Next</button>
   </section>
 </div>
-<script type="module" src="./app.js?v=96135da326"></script>
+<script type="module" src="./app.js?v=be1f5397ca"></script>
 </body>
 </html>

@@ -1,7 +1,8 @@
 // PODM "Body type" app page: one character on a light studio stage with a bottom sheet (tabs, cards, Next).
 // It loads the same files as the technical viewer (index.html / main.js): assets/podm_v*.glb + assets/scene_podm_v*.json,
 // and uses the same lights and colour pipeline. Only the stage, the camera and the UI differ.
-// ?v=1|2 start version    test hooks: ?shot (no UI) &t=4.2 (fixed time) &az=30 (degrees) &focus=body|face|tops|bottoms|shoes
+// ?v=1|2 start version  ?hair=bun|ponytail|bob|braids start hairstyle
+// test hooks: ?shot (no UI) &t=4.2 (fixed time) &az=30 (degrees) &focus=body|face|hair|tops|bottoms|shoes
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -18,10 +19,22 @@ if (SHOT) document.body.classList.add('shot');
 // v2 was taken out on the user's request (2026-12-04). To show a version again, add its line back, e.g.
 //   2: { glb: <v2 glb path>, scene: <v2 scene json path>, look: { c: 1.0, s: 1.0 }, label: 'v2' },
 const VERS = {
-  1: { glb: 'assets/podm_v1.glb?v=9d6f7756cc', scene: 'assets/scene_podm_v1.json?v=36966acd62', look: { c: 1.15, s: 1.05 }, label: 'v1' },
+  1: { glb: 'assets/podm_v1.glb?v=c5b6367e7a', scene: 'assets/scene_podm_v1.json?v=4f8c0c7150', look: { c: 1.15, s: 1.05 }, label: 'v1' },
 };
 const ORDER = Object.keys(VERS);
 let current = ORDER.includes(Q.get('v')) ? Q.get('v') : ORDER[0];
+
+// hairstyles of the Hair tab: the model's own hair first, then stand-alone hair files.
+// A hair file = the character's armature (same bone names and rest pose as podm_v1.glb) + one skinned mesh with "Hair" in its
+// material name, no animation. The page binds that mesh to the character's bones by name and hides the model's own hair.
+// A file that is missing or fails to load is left out of the tab (window.__info.hairMissing lists it).
+const HAIRS = [
+  { id: 'bun', label: 'Bun' },
+  { id: 'ponytail', label: 'Ponytail', glb: 'assets/hair_ponytail.glb' },
+  { id: 'bob', label: 'Bob', glb: 'assets/hair_bob.glb' },
+  { id: 'braids', label: 'Braids', glb: 'assets/hair_braids.glb' },
+];
+info.hairs = ['bun']; info.hairMissing = [];
 
 const $ = (id) => document.getElementById(id);
 const app = $('app'), canvas = $('c'), sheet = $('sheet'), grid = $('grid'), nextBtn = $('next'), faceBtn = $('face'), pill = $('pill');
@@ -284,8 +297,11 @@ async function loadVersion(k, onProgress) {
   const focus = {
     body: { c: new THREE.Vector3(0, FLOOR_Y + height * 0.5, 0), h: height * 1.16, w: 0.8, pol: rad(85) },
     face: { c: headC.clone(), h: headS.y * 1.7, w: headS.x * 1.55, pol: rad(88) },
+    // head and shoulders, so long styles (braids, ponytail) fit too
+    hair: { c: headC.clone().add(new THREE.Vector3(0, -headS.y * 0.32, 0)), h: headS.y * 2.45, w: headS.x * 2.6, pol: rad(86) },
     tops: part('tops', 2.2, 86), bottoms: part('bottoms', 3.5, 85), shoes: part('shoes', 3.6, 70),
   };
+  const hairOff = headBone ? focus.hair.c.clone().sub(headBone.getWorldPosition(new THREE.Vector3())) : null;
 
   const mixer = new THREE.AnimationMixer(model);
   let duration = 0;
@@ -297,7 +313,46 @@ async function loadVersion(k, onProgress) {
     for (const [o, eb] of eyeDarks) eb.value = o.morphTargetInfluences[0];
   };
   info.loaded.push(k);
-  return (loaded[k] = { k, model, meshes, mixer, duration: duration || 1, syncBlink, parts, focus, headBone, headOff, headBox, height, pop: 1 });
+  return (loaded[k] = { k, model, meshes, mixer, duration: duration || 1, syncBlink, parts, focus, headBone, headOff, hairOff, headBox, height, pop: 1,
+    U, hair, hairs: {}, hairSel: 'bun' });
+}
+
+// ---------- hairstyles ----------
+// bind the skinned hair mesh of a hair file to the character's own bones (by name), so it follows the animation
+function attachHair(L, id, gltf) {
+  let src = null;
+  gltf.scene.traverse((o) => { if (!src && o.isSkinnedMesh && /Hair/i.test(`${o.material.name} ${o.name}`)) src = o; });
+  if (!src) throw new Error('no skinned hair mesh in the file');
+  const bones = src.skeleton.bones.map((b) => L.model.getObjectByName(b.name));
+  const lost = src.skeleton.bones.filter((b, i) => !bones[i]).map((b) => b.name);
+  if (lost.length) throw new Error(`bones not in the character: ${lost.slice(0, 5).join(', ')}`);
+  src.removeFromParent();
+  src.bind(new THREE.Skeleton(bones, src.skeleton.boneInverses.map((m) => m.clone())), src.bindMatrix.clone());
+  src.castShadow = true; src.receiveShadow = true; src.frustumCulled = false;
+  if (src.material.map) limitTexture(src.material.map);
+  patchMaterial(src.material, L.U, null);
+  src.visible = false;
+  L.model.add(src);
+  L.meshes.push(src);
+  L.hairs[id] = src;
+}
+function setHair(L, id) {
+  if (id !== 'bun' && !L.hairs[id]) return;
+  L.hairSel = id;
+  if (L.hair) L.hair.visible = id === 'bun';
+  for (const [k, m] of Object.entries(L.hairs)) m.visible = k === id;
+}
+async function loadHairs(L) {
+  for (const h of HAIRS) {
+    if (!h.glb) continue;
+    try {
+      attachHair(L, h.id, await gltfLoader.loadAsync(h.glb));
+      info.hairs.push(h.id);
+      queueHairThumb(L, h.id);
+      if (wantHair === h.id) { setHair(L, h.id); wantHair = null; }
+    } catch (err) { info.hairMissing.push(`${h.id}: ${(err && err.message) || err}`); }
+    renderGrid();
+  }
 }
 
 // ---------- camera: frames the piece of the active tab in the free area above the sheet; drag turns, pinch / wheel goes to the face ----------
@@ -319,6 +374,7 @@ function updateCamera(dt, snap) {
   if (!L) return;
   const P = L.focus[tab] || L.focus.body, F = L.focus.face;
   if (L.headBone && L.headOff) F.c.copy(L.headBone.getWorldPosition(_f)).add(L.headOff);   // the face view follows the head
+  if (L.headBone && L.hairOff) L.focus.hair.c.copy(L.headBone.getWorldPosition(_f)).add(L.hairOff);   // so does the hair view
   const k = snap ? 1 : 1 - Math.exp(-dt * 7);
   view.zoom += (goal.zoom - view.zoom) * k;
   const z = view.zoom * view.zoom * (3 - 2 * view.zoom);
@@ -382,7 +438,7 @@ function setZoom(z) {
 faceBtn.onclick = () => setZoom(goal.zoom > 0.5 ? 0 : 1);
 
 // ---------- pictures for the cards: rendered from the real models, so they follow every model update ----------
-const thumbs = { body: {}, tops: null, bottoms: null, shoes: null };
+const thumbs = { body: {}, hair: {}, tops: null, bottoms: null, shoes: null };
 const thumbCam = new THREE.PerspectiveCamera(20, 1, 0.05, 40);
 const thumbCanvas = document.createElement('canvas');
 const jobs = [];
@@ -419,15 +475,37 @@ function queueThumbs(L, withOutfit) {
   head.min.y -= 0.17; head.max.y += 0.02;                               // head and shoulders
   jobs.push(() => { thumbs.body[L.k] = snapshot(L, { box: head, az: rad(24), pol: rad(84), pad: 1.02 }); });
   if (!withOutfit) return;
+  queueHairThumb(L, 'bun');
   for (const slot of ['tops', 'bottoms', 'shoes']) {
     const p = L.parts[slot];
     if (p) jobs.push(() => { thumbs[slot] = snapshot(L, { only: p.mesh, box: p.box, az: rad(24), pol: rad({ shoes: 62, bottoms: 88 }[slot] || 80), pad: 1.3 }); });
   }
 }
+// a hairstyle card: head and shoulders turned well to the side, so the face and the back of the style (bun, ponytail) both show
+function queueHairThumb(L, id) {
+  jobs.push(() => {
+    const box = L.headBox.clone();
+    box.min.y -= 0.2; box.max.y += 0.03;
+    const keep = L.hairSel;
+    setHair(L, id);
+    thumbs.hair[id] = snapshot(L, { box, az: rad(55), pol: rad(84), pad: 1.0 });
+    setHair(L, keep);
+  });
+}
 
 // ---------- sheet: tabs, cards, Next ----------
-const TABS = ['body', 'tops', 'bottoms', 'shoes'];
+const TABS = ['body', 'hair', 'tops', 'bottoms', 'shoes'];
 let pending = null;
+let wantHair = HAIRS.some((h) => h.id === Q.get('hair')) && Q.get('hair') !== 'bun' ? Q.get('hair') : null;   // applied once that file is in
+function pickHair(id) {
+  const L = loaded[current];
+  if (!L || (id !== 'bun' && !L.hairs[id])) return;
+  setHair(L, id);
+  const u = new URL(location.href);
+  if (id === 'bun') u.searchParams.delete('hair'); else u.searchParams.set('hair', id);
+  history.replaceState(null, '', u);
+  renderGrid();
+}
 function card({ img, selected, caption, busy, onPick, label }) {
   const b = document.createElement('button');
   b.className = `card${selected ? ' sel' : ''}${busy ? ' busy' : ''}`;
@@ -443,6 +521,13 @@ function renderGrid() {
     for (const k of ORDER) {
       grid.appendChild(card({ img: thumbs.body[k], selected: k === current, caption: VERS[k].label, label: `Body type ${VERS[k].label}`,
         busy: !thumbs.body[k] || pending === k, onPick: () => pick(k) }));
+    }
+  } else if (tab === 'hair') {
+    const L = loaded[current];
+    for (const h of HAIRS) {
+      if (h.id !== 'bun' && !(L && L.hairs[h.id])) continue;            // missing or still loading: no card
+      grid.appendChild(card({ img: thumbs.hair[h.id], selected: L && L.hairSel === h.id, caption: h.label, label: `Hairstyle ${h.label}`,
+        busy: !thumbs.hair[h.id], onPick: () => pickHair(h.id) }));
     }
   } else {
     const names = { tops: 'Top', bottoms: 'Bottoms', shoes: 'Shoes' };
@@ -500,7 +585,7 @@ try {
   const first = await loadVersion(current, (p) => { prog.style.width = `${Math.round(p * 100)}%`; });
   queueThumbs(first, true);
   show(current);
-  if (['body', 'tops', 'bottoms', 'shoes'].includes(Q.get('focus'))) setTab(Q.get('focus'));
+  if (TABS.includes(Q.get('focus'))) setTab(Q.get('focus'));
   if (Q.get('focus') === 'face') setZoom(1);
   updateCamera(0, true);
   loadingEl.classList.add('done');
@@ -527,6 +612,8 @@ renderer.setAnimationLoop((now) => {
   if (++frames === 3) info.ready = true;
 });
 
+if (Q.has('debug')) window.__podm = { THREE, scene, loaded };           // test hook: inspect the models from the console
+await loadHairs(loaded[current]);                                      // hairstyles of the shown character, in the background
 for (const k of ORDER) {
   if (loaded[k]) continue;
   try {
