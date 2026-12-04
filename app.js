@@ -31,7 +31,7 @@ let current = ORDER.includes(Q.get('v')) ? Q.get('v') : ORDER[0];
 const HAIRS = [
   { id: 'bun', label: 'Bun' },
   { id: 'ponytail', label: 'Ponytail', glb: 'assets/hair_ponytail.glb' },
-  { id: 'bob', label: 'Bob', glb: 'assets/hair_bob.glb' },
+  { id: 'bob', label: 'Bob', glb: 'assets/hair_bob.glb?v=07e36d1ada' },
   { id: 'braids', label: 'Braids', glb: 'assets/hair_braids.glb' },
 ];
 info.hairs = ['bun']; info.hairMissing = [];
