@@ -14,10 +14,11 @@ window.addEventListener('error', (e) => info.errors.push(String(e.message)));
 window.addEventListener('unhandledrejection', (e) => info.errors.push(String((e.reason && e.reason.message) || e.reason)));
 if (SHOT) document.body.classList.add('shot');
 
-// the two versions (same table as main.js): each has its own Blender look and world light strength
+// the versions to show (same table as main.js): each has its own Blender look and world light strength.
+// v2 was taken out on the user's request (2026-12-04). To show a version again, add its line back, e.g.
+//   2: { glb: <v2 glb path>, scene: <v2 scene json path>, look: { c: 1.0, s: 1.0 }, label: 'v2' },
 const VERS = {
   1: { glb: 'assets/podm_v1.glb?v=19a0f1cfa9', scene: 'assets/scene_podm_v1.json?v=44556736c5', look: { c: 1.15, s: 1.05 }, label: 'v1' },
-  2: { glb: 'assets/podm_v2.glb?v=e56f2b83e6', scene: 'assets/scene_podm_v2.json?v=8b11b46711', look: { c: 1.0, s: 1.0 }, label: 'v2' },
 };
 const ORDER = Object.keys(VERS);
 let current = ORDER.includes(Q.get('v')) ? Q.get('v') : ORDER[0];
@@ -97,6 +98,15 @@ function closedEyePatch(closedTex, blink) {
         sampledDiffuseColor = mix( sampledDiffuseColor, texture2D( closedMap, vMapUv ), clamp( ( bl - 0.45 ) / 0.35, 0.0, 1.0 ) );
         diffuseColor *= sampledDiffuseColor;
       #endif`);
+  };
+}
+// v2 eyeball turns lash-line dark as the lids close (same as main.js / Blender V2_ClosedDark): no white sliver at the corner
+function eyeDarkPatch(eb) {
+  return (s) => {
+    Object.assign(s.uniforms, { eyeBlink: eb });
+    s.fragmentShader = 'uniform float eyeBlink;\n' + s.fragmentShader
+      .replace('#include <map_fragment>', '#include <map_fragment>\n float eyeDark = smoothstep( 0.82, 0.97, eyeBlink );\n diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.016, 0.006, 0.004 ), eyeDark );')
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.directSpecular *= 1.0 - eyeDark; reflectedLight.indirectSpecular *= 1.0 - eyeDark;');
   };
 }
 
@@ -227,7 +237,7 @@ async function loadVersion(k, onProgress) {
   const model = gltf.scene;
   const U = { uLookC: { value: V.look.c }, uLookS: { value: V.look.s }, uAmb: { value: (M.ambient ? M.ambient.strength : 0) + AMB_ADD } };
   const blink = { L: { value: 0 }, R: { value: 0 } };
-  let closedTex = null, blinkMesh = null, outfit = null, hair = null;
+  let closedTex = null, blinkMesh = null, outfit = null, hair = null; const eyeDarks = [];
   if (M.head_closed) {
     closedTex = await new THREE.TextureLoader().loadAsync(`assets/${M.head_closed}`);
     closedTex.colorSpace = THREE.SRGBColorSpace; closedTex.flipY = false;
@@ -241,6 +251,11 @@ async function loadVersion(k, onProgress) {
     const m = o.material;
     if (m.map) textures.add(m.map);
     const isHead = closedTex && m.name === 'PODM_Skin_Head';
+    if (closedTex && m.name === 'PODM_Eye' && o.morphTargetInfluences && o.morphTargetInfluences.length) {
+      const eb = { value: 0 }; o.material = m.clone(); o.material.name = m.name;   // own blink weight per eye
+      patchMaterial(o.material, U, eyeDarkPatch(eb)); eyeDarks.push([o, eb]);
+      return;
+    }
     patchMaterial(m, U, isHead ? closedEyePatch(closedTex, blink) : null);
     if (isHead) blinkMesh = o;
     if (/Outfit/i.test(m.name) && o.isSkinnedMesh) outfit = o;
@@ -279,6 +294,7 @@ async function loadVersion(k, onProgress) {
   const iR = blinkMesh && blinkMesh.morphTargetDictionary ? blinkMesh.morphTargetDictionary.eyeBlinkRight : undefined;
   const syncBlink = () => {
     if (blinkMesh && iL !== undefined) { blink.L.value = blinkMesh.morphTargetInfluences[iL]; blink.R.value = blinkMesh.morphTargetInfluences[iR ?? iL]; }
+    for (const [o, eb] of eyeDarks) eb.value = o.morphTargetInfluences[0];
   };
   info.loaded.push(k);
   return (loaded[k] = { k, model, meshes, mixer, duration: duration || 1, syncBlink, parts, focus, headBone, headOff, headBox, height, pop: 1 });
