@@ -3,6 +3,7 @@
 // ?v=1 | 2 | 12 (side by side, default)   test hooks: ?shot&t=4.2&az=30&zoom=2&focus=CC_Base_Head
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 
@@ -14,8 +15,8 @@ if (SHOT) document.body.classList.add('shot');
 
 // the two versions: each has its own Blender look (v1 AgX Medium High Contrast, v2 AgX Base Contrast) and world light
 const VERS = {
-  1: { glb: 'assets/podm_v1.glb?v=253f384a89', scene: 'assets/scene_podm_v1.json?v=253f384a89', look: { c: 1.15, s: 1.05 }, label: 'v1' },
-  2: { glb: 'assets/podm_v2.glb?v=253f384a89', scene: 'assets/scene_podm_v2.json?v=253f384a89', look: { c: 1.0, s: 1.0 }, label: 'v2' },
+  1: { glb: 'assets/podm_v1.glb?v=94c7456f6d', scene: 'assets/scene_podm_v1.json?v=94c7456f6d', look: { c: 1.15, s: 1.05 }, label: 'v1' },
+  2: { glb: 'assets/podm_v2.glb?v=94c7456f6d', scene: 'assets/scene_podm_v2.json?v=94c7456f6d', look: { c: 1.0, s: 1.0 }, label: 'v2' },
 };
 let mode = ['1', '2', '12'].includes(Q.get('v')) ? Q.get('v') : '12';
 
@@ -200,9 +201,11 @@ function progress() {
   if (t) prog.style.width = `${Math.round(((done[1] + done[2]) / t) * 100)}%`;
 }
 const aniso = renderer.capabilities.getMaxAnisotropy();
+// Draco-compressed GLBs (smaller download); the decoder ships with three in node_modules
+const gltfLoader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('./vendor/draco/'));
 async function loadVersion(k) {
   const V = VERS[k], M = metas[k];
-  const gltf = await new GLTFLoader().loadAsync(V.glb, (e) => { total[k] = e.total || total[k]; done[k] = e.loaded; progress(); });
+  const gltf = await gltfLoader.loadAsync(V.glb, (e) => { total[k] = e.total || total[k]; done[k] = e.loaded; progress(); });
   const model = gltf.scene;
   const U = { uLookC: { value: V.look.c }, uLookS: { value: V.look.s }, uAmb: { value: M.ambient ? M.ambient.strength : 0 } };
   const blink = { L: { value: 0 }, R: { value: 0 } };

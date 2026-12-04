@@ -1,0 +1,521 @@
+// PODM "Body type" app page: one character on a light studio stage with a bottom sheet (tabs, cards, Next).
+// It loads the same files as the technical viewer (index.html / main.js): assets/podm_v*.glb + assets/scene_podm_v*.json,
+// and uses the same lights and colour pipeline. Only the stage, the camera and the UI differ.
+// ?v=1|2 start version    test hooks: ?shot (no UI) &t=4.2 (fixed time) &az=30 (degrees) &focus=body|face|tops|bottoms|shoes
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+
+const Q = new URLSearchParams(location.search);
+const SHOT = Q.has('shot');
+const info = (window.__info = { errors: [], ready: false, loaded: [], thumbs: 0 });
+window.addEventListener('error', (e) => info.errors.push(String(e.message)));
+window.addEventListener('unhandledrejection', (e) => info.errors.push(String((e.reason && e.reason.message) || e.reason)));
+if (SHOT) document.body.classList.add('shot');
+
+// the two versions (same table as main.js): each has its own Blender look and world light strength
+const VERS = {
+  1: { glb: 'assets/podm_v1.glb?v=94c7456f6d', scene: 'assets/scene_podm_v1.json?v=94c7456f6d', look: { c: 1.15, s: 1.05 }, label: 'v1' },
+  2: { glb: 'assets/podm_v2.glb?v=94c7456f6d', scene: 'assets/scene_podm_v2.json?v=94c7456f6d', look: { c: 1.0, s: 1.0 }, label: 'v2' },
+};
+const ORDER = Object.keys(VERS);
+let current = ORDER.includes(Q.get('v')) ? Q.get('v') : ORDER[0];
+
+const $ = (id) => document.getElementById(id);
+const app = $('app'), canvas = $('c'), sheet = $('sheet'), grid = $('grid'), nextBtn = $('next'), faceBtn = $('face'), pill = $('pill');
+const rad = THREE.MathUtils.degToRad, clamp = THREE.MathUtils.clamp, TAU = Math.PI * 2;
+
+// ---------- renderer (see-through canvas: the studio wall and floor are the page background) ----------
+// Blender renders with AgX + a "look"; three.js only has plain AgX, so a small look goes on top (same as main.js).
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+  /vec3 CustomToneMapping\( vec3 color \) \{[^}]*\}/,
+  `uniform float uLookC; uniform float uLookS;
+  vec3 CustomToneMapping( vec3 color ) {
+    vec3 c = AgXToneMapping( color );
+    vec3 p = pow( max( c, vec3( 0.0 ) ), vec3( 1.0 / 2.2 ) );
+    float l = dot( p, vec3( 0.2126, 0.7152, 0.0722 ) );
+    p = mix( vec3( l ), p, uLookS );
+    p = ( p - 0.42 ) * uLookC + 0.42;
+    return pow( clamp( p, 0.0, 1.0 ), vec3( 2.2 ) );
+  }`);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setClearColor(0x000000, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.CustomToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+RectAreaLightUniformsLib.init();
+const scene = new THREE.Scene();
+
+// phones cannot hold ten 4K textures: larger pictures are scaled down there (?tex=4096 to force)
+const SMALL = window.matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 700;
+const MAX_TEX = Number(Q.get('tex')) || (SMALL ? 2048 : 4096);
+const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+function limitTexture(tex) {
+  const img = tex.image;
+  if (img && Math.max(img.width, img.height) > MAX_TEX) {
+    const s = MAX_TEX / Math.max(img.width, img.height);
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, c.width, c.height);
+    if (img.close) img.close();
+    tex.image = c; tex.needsUpdate = true;
+  }
+  tex.anisotropy = aniso;
+}
+
+// Blender (Z-up) -> three.js (Y-up): (x, y, z) -> (x, z, -y), same mapping as the glTF exporter
+const B2T = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1);
+const fromBlender = (rows) => B2T.clone().multiply(new THREE.Matrix4().set(...rows.flat()));
+const bvec = (v) => new THREE.Vector3(v[0], v[2], -v[1]);
+const lin = (c) => new THREE.Color().setRGB(c[0], c[1], c[2], THREE.LinearSRGBColorSpace);
+
+// ---------- per-material patch (same as main.js): look + world light strength, warm skin wrap, v2 closed-eye picture ----------
+function patchMaterial(m, U, extra) {
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, U);
+    s.fragmentShader = 'uniform float uAmb;\n' + s.fragmentShader.replace('#include <lights_fragment_end>',
+      '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse *= uAmb;' +
+      (/Skin/i.test(m.name) ? '\n reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.10, 0.035, 0.02);' : ''));
+    if (extra) extra(s);
+  };
+  m.customProgramCacheKey = () => `podm-${m.name}-${extra ? 'x' : ''}`;
+  m.needsUpdate = true;
+}
+function closedEyePatch(closedTex, blink) {
+  return (s) => {
+    Object.assign(s.uniforms, { closedMap: { value: closedTex }, blinkL: blink.L, blinkR: blink.R });
+    s.vertexShader = 'varying float vSideX;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSideX = position.x;');
+    s.fragmentShader = 'uniform sampler2D closedMap; uniform float blinkL; uniform float blinkR; varying float vSideX;\n' +
+      s.fragmentShader.replace('#include <map_fragment>', `#ifdef USE_MAP
+        vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+        float bl = vSideX > 0.0 ? blinkL : blinkR;
+        sampledDiffuseColor = mix( sampledDiffuseColor, texture2D( closedMap, vMapUv ), clamp( ( bl - 0.45 ) / 0.35, 0.0, 1.0 ) );
+        diffuseColor *= sampledDiffuseColor;
+      #endif`);
+  };
+}
+
+// ---------- loading UI ----------
+const loadingEl = $('loading'), prog = $('prog'), loadTxt = $('loadtxt');
+function fail(err) {
+  info.errors.push(String((err && err.message) || err));
+  loadingEl.classList.remove('done');
+  prog.parentElement.hidden = true;
+  loadTxt.textContent = 'Could not load the character. Check the connection and reload.';
+}
+
+let metas = {};
+try {
+  await Promise.all(ORDER.map(async (k) => {
+    const r = await fetch(VERS[k].scene);
+    if (!r.ok) throw new Error(`${VERS[k].scene}: ${r.status}`);
+    metas[k] = await r.json();
+  }));
+} catch (err) { fail(err); throw err; }
+const meta = metas[current];
+const FLOOR_Y = meta.floor_z || 0;
+const T = bvec(meta.target);
+
+// ---------- lights: Blender area lights -> RectAreaLight (same size, power -> radiance), key light also casts the shadow ----------
+// The Blender scene was lit for a black background. The bright app stage needs a softer, brighter character: more exposure,
+// more fill and world light, less orange rim. ?exposure=0.64&amb=0&m_Ref_Fill=1&m_Ref_Rim_Warm=1 gives the plain Blender values back.
+const STAGE = { exposure: 0.85, amb: 0.3, lights: { Ref_Key: 1, Ref_Fill: 1.6, Ref_Rim_Warm: 0.35, Ref_Rim_Back: 1, Ref_Top: 1, Ref_Bounce: 1 } };
+const AMB_ADD = Number(Q.get('amb') ?? STAGE.amb);                    // added to the world light strength of each version
+renderer.toneMappingExposure = Number(Q.get('exposure') || STAGE.exposure);
+const KEY_SHADOW_SHARE = 0.45;
+for (const L of meta.lights) {
+  const w = L.size, h = L.size_y;
+  const mul = Number(Q.get(`m_${L.name}`) || (STAGE.lights[L.name] ?? 1));
+  const radiance = (L.energy * mul) / (Math.PI * w * h);             // Cycles: L = P / (pi * A)
+  const rect = new THREE.RectAreaLight(lin(L.color), radiance, w, h);
+  fromBlender(L.matrix).decompose(rect.position, rect.quaternion, new THREE.Vector3());
+  scene.add(rect);
+  if (L.name === 'Ref_Key') {
+    const d = rect.position.distanceTo(T);
+    const dir = new THREE.DirectionalLight(lin(L.color), radiance * KEY_SHADOW_SHARE * (w * h) / (d * d));
+    rect.intensity = radiance * (1 - KEY_SHADOW_SHARE);
+    dir.position.copy(rect.position); dir.target.position.copy(T);
+    dir.castShadow = true;
+    Object.assign(dir.shadow.camera, { left: -1.5, right: 1.5, top: 1.5, bottom: -1.5, near: 0.5, far: 8 });
+    dir.shadow.mapSize.set(2048, 2048);
+    dir.shadow.bias = -0.0004; dir.shadow.normalBias = 0.02; dir.shadow.radius = 6; dir.shadow.blurSamples = 16;
+    scene.add(dir, dir.target);
+  }
+}
+scene.add(new THREE.AmbientLight(lin(meta.ambient.color), Math.PI));   // strength is per material (uAmb): v1 0.15, v2 0.4
+
+// ---------- floor: only the shadow is drawn, plus a soft contact shadow under the feet ----------
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ color: 0x5b4127, opacity: 0.3 }));
+ground.material.toneMapped = false;
+ground.rotation.x = -Math.PI / 2; ground.position.y = FLOOR_Y; ground.receiveShadow = true;
+const blobTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.55, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+})();
+const blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+  new THREE.MeshBasicMaterial({ map: blobTex, color: 0x4a3420, transparent: true, opacity: 0.42, depthWrite: false, toneMapped: false }));
+blob.rotation.x = -Math.PI / 2; blob.position.set(0, FLOOR_Y + 0.002, 0.02); blob.scale.set(0.74, 0.42, 1); blob.renderOrder = 1;
+scene.add(ground, blob);
+
+// ---------- models ----------
+const loaded = {};
+const geoBox = (mesh) => {
+  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+  return mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld);
+};
+
+// the outfit is one mesh: find its separate pieces (top, shorts, shoes) so each tab can frame and picture its own piece
+function splitOutfit(mesh, height) {
+  const pos = mesh.geometry.attributes.position, idx = mesh.geometry.index.array, nv = pos.count;
+  const first = new Map(), weld = new Uint32Array(nv);                 // vertices at the same place count as one
+  for (let i = 0; i < nv; i++) {
+    const k = `${Math.round(pos.getX(i) * 1e5)},${Math.round(pos.getY(i) * 1e5)},${Math.round(pos.getZ(i) * 1e5)}`;
+    let j = first.get(k);
+    if (j === undefined) { first.set(k, i); j = i; }
+    weld[i] = j;
+  }
+  const parent = new Uint32Array(nv).map((_, i) => i);
+  const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = find(weld[idx[t]]);
+    parent[find(weld[idx[t + 1]])] = a; parent[find(weld[idx[t + 2]])] = a;
+  }
+  const pieces = new Map(), v = new THREE.Vector3();
+  for (let t = 0; t < idx.length; t += 3) {
+    const r = find(weld[idx[t]]);
+    let p = pieces.get(r);
+    if (!p) pieces.set(r, (p = { tris: [], box: new THREE.Box3() }));
+    p.tris.push(idx[t], idx[t + 1], idx[t + 2]);
+    for (let n = 0; n < 3; n++) p.box.expandByPoint(v.fromBufferAttribute(pos, idx[t + n]));
+  }
+  const parts = { tops: null, bottoms: null, shoes: null };
+  for (const p of pieces.values()) {
+    const cy = (p.box.min.y + p.box.max.y) / 2 - FLOOR_Y;
+    const slot = cy >= height * 0.5 ? 'tops' : cy >= height * 0.2 ? 'bottoms' : 'shoes';
+    if (!parts[slot]) parts[slot] = { tris: [], box: new THREE.Box3() };
+    for (const i of p.tris) parts[slot].tris.push(i);
+    parts[slot].box.union(p.box);
+  }
+  for (const [slot, part] of Object.entries(parts)) {
+    if (!part) continue;
+    const g = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries(mesh.geometry.attributes)) g.setAttribute(name, attr);
+    g.setIndex(part.tris);
+    const m = new THREE.SkinnedMesh(g, mesh.material);
+    m.position.copy(mesh.position); m.quaternion.copy(mesh.quaternion); m.scale.copy(mesh.scale);
+    m.bind(mesh.skeleton, mesh.bindMatrix);
+    m.frustumCulled = false; m.visible = false;
+    mesh.parent.add(m);
+    parts[slot] = { mesh: m, box: part.box.applyMatrix4(mesh.matrixWorld) };
+  }
+  return parts;
+}
+
+// same loader setup as main.js: plain and Draco-compressed GLBs both load (the decoder ships with three in node_modules)
+const gltfLoader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('./vendor/draco/'));
+async function loadVersion(k, onProgress) {
+  const V = VERS[k], M = metas[k];
+  const gltf = await gltfLoader.loadAsync(V.glb, (e) => onProgress && onProgress(Math.min(1, e.loaded / (M.glb_bytes || e.total || Infinity))));
+  const model = gltf.scene;
+  const U = { uLookC: { value: V.look.c }, uLookS: { value: V.look.s }, uAmb: { value: (M.ambient ? M.ambient.strength : 0) + AMB_ADD } };
+  const blink = { L: { value: 0 }, R: { value: 0 } };
+  let closedTex = null, blinkMesh = null, outfit = null, hair = null;
+  if (M.head_closed) {
+    closedTex = await new THREE.TextureLoader().loadAsync(`assets/${M.head_closed}`);
+    closedTex.colorSpace = THREE.SRGBColorSpace; closedTex.flipY = false;
+    limitTexture(closedTex);
+  }
+  const textures = new Set(), meshes = [];
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    meshes.push(o);
+    o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+    const m = o.material;
+    if (m.map) textures.add(m.map);
+    const isHead = closedTex && m.name === 'PODM_Skin_Head';
+    patchMaterial(m, U, isHead ? closedEyePatch(closedTex, blink) : null);
+    if (isHead) blinkMesh = o;
+    if (/Outfit/i.test(m.name) && o.isSkinnedMesh) outfit = o;
+    if (/Hair/i.test(m.name) || /Hair/i.test(o.name)) hair = o;
+  });
+  for (const t of textures) limitTexture(t);
+
+  // measurements in the rest pose (before the animation moves anything)
+  model.visible = false;
+  scene.add(model);
+  model.updateMatrixWorld(true);
+  const all = new THREE.Box3();
+  for (const o of meshes) all.union(geoBox(o));
+  const height = all.max.y - FLOOR_Y;
+  const headBone = model.getObjectByName('CC_Base_Head');
+  const headBox = hair ? geoBox(hair) : new THREE.Box3(new THREE.Vector3(-0.18, all.max.y - 0.42, -0.2), new THREE.Vector3(0.18, all.max.y, 0.17));
+  const headC = headBox.getCenter(new THREE.Vector3()), headS = headBox.getSize(new THREE.Vector3());
+  const headOff = headBone ? headC.clone().sub(headBone.getWorldPosition(new THREE.Vector3())) : null;
+  const parts = outfit ? splitOutfit(outfit, height) : {};
+  const part = (slot, kh, pol) => {
+    const p = parts[slot];
+    if (!p) return null;
+    const c = p.box.getCenter(new THREE.Vector3()), s = p.box.getSize(new THREE.Vector3());
+    return { c, h: s.y * kh, w: s.x * 1.9, pol: rad(pol) };
+  };
+  const focus = {
+    body: { c: new THREE.Vector3(0, FLOOR_Y + height * 0.5, 0), h: height * 1.16, w: 0.8, pol: rad(85) },
+    face: { c: headC.clone(), h: headS.y * 1.7, w: headS.x * 1.55, pol: rad(88) },
+    tops: part('tops', 2.2, 86), bottoms: part('bottoms', 3.5, 85), shoes: part('shoes', 3.6, 70),
+  };
+
+  const mixer = new THREE.AnimationMixer(model);
+  let duration = 0;
+  for (const clip of gltf.animations) { mixer.clipAction(clip).play(); duration = Math.max(duration, clip.duration); }
+  const iL = blinkMesh && blinkMesh.morphTargetDictionary ? blinkMesh.morphTargetDictionary.eyeBlinkLeft : undefined;
+  const iR = blinkMesh && blinkMesh.morphTargetDictionary ? blinkMesh.morphTargetDictionary.eyeBlinkRight : undefined;
+  const syncBlink = () => {
+    if (blinkMesh && iL !== undefined) { blink.L.value = blinkMesh.morphTargetInfluences[iL]; blink.R.value = blinkMesh.morphTargetInfluences[iR ?? iL]; }
+  };
+  info.loaded.push(k);
+  return (loaded[k] = { k, model, meshes, mixer, duration: duration || 1, syncBlink, parts, focus, headBone, headOff, headBox, height, pop: 1 });
+}
+
+// ---------- camera: frames the piece of the active tab in the free area above the sheet; drag turns, pinch / wheel goes to the face ----------
+const FOV = 26;
+const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 60);
+const view = { az: rad(Number(Q.get('az') || 0)), pol: rad(85), c: new THREE.Vector3(0, 0.75, 0), h: 1.7, w: 0.8, zoom: 0 };
+const goal = { az: view.az, tilt: 0, zoom: 0 };
+let W = 1, H = 1, tab = 'body';
+function resize() {
+  W = app.clientWidth; H = app.clientHeight;
+  renderer.setSize(W, H, false);
+}
+new ResizeObserver(resize).observe(app);
+resize();
+
+const _c = new THREE.Vector3(), _f = new THREE.Vector3();
+function updateCamera(dt, snap) {
+  const L = loaded[current];
+  if (!L) return;
+  const P = L.focus[tab] || L.focus.body, F = L.focus.face;
+  if (L.headBone && L.headOff) F.c.copy(L.headBone.getWorldPosition(_f)).add(L.headOff);   // the face view follows the head
+  const k = snap ? 1 : 1 - Math.exp(-dt * 7);
+  view.zoom += (goal.zoom - view.zoom) * k;
+  const z = view.zoom * view.zoom * (3 - 2 * view.zoom);
+  view.az += (goal.az - view.az) * (snap ? 1 : 1 - Math.exp(-dt * 14));
+  view.pol += (THREE.MathUtils.lerp(P.pol, F.pol, z) + goal.tilt - view.pol) * k;
+  view.c.lerp(_c.copy(P.c).lerp(F.c, z), k);
+  view.h += (THREE.MathUtils.lerp(P.h, F.h, z) - view.h) * k;
+  view.w += (THREE.MathUtils.lerp(P.w, F.w, z) - view.w) * k;
+
+  // free area: from the top of the app to the sheet (its rounded corners overlap the stage a little)
+  const top = app.getBoundingClientRect().top;
+  const visH = SHOT ? H : clamp(sheet.getBoundingClientRect().top - top + 22, 140, H);
+  const t = Math.tan(rad(FOV / 2));
+  const d = Math.max(view.h / (2 * t * (visH / H)), view.w / (2 * t * (W / H)));
+  camera.aspect = W / H;
+  camera.setViewOffset(W, H, 0, (H - visH) / 2, W, H);
+  const sp = Math.sin(view.pol);
+  camera.position.set(view.c.x + d * Math.sin(view.az) * sp, view.c.y + d * Math.cos(view.pol), view.c.z + d * Math.cos(view.az) * sp);
+  camera.lookAt(view.c);
+}
+
+// drag = turn (and tilt a little), two fingers / wheel = closer to the face, double tap = front view
+const pointers = new Map();
+let pinch = 0, spin = 0, lastMove = 0;
+const pinchDist = () => { const [a, b] = [...pointers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  spin = 0;
+  if (pointers.size === 2) pinch = pinchDist();
+});
+canvas.addEventListener('pointermove', (e) => {
+  const p = pointers.get(e.pointerId);
+  if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  if (pointers.size === 1) {
+    const now = performance.now();
+    goal.az -= dx * 0.0095;
+    spin = (-dx * 0.0095) / Math.max(0.008, (now - lastMove) / 1000);
+    lastMove = now;
+    goal.tilt = clamp(goal.tilt - dy * 0.004, rad(-16), rad(7));
+  } else if (pointers.size === 2) {
+    const d = pinchDist();
+    setZoom(goal.zoom + (d - pinch) / 200);
+    pinch = d;
+  }
+});
+const release = (e) => {
+  pointers.delete(e.pointerId);
+  if (performance.now() - lastMove > 80) spin = 0;
+};
+canvas.addEventListener('pointerup', release);
+canvas.addEventListener('pointercancel', release);
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); setZoom(goal.zoom - e.deltaY * 0.0016); }, { passive: false });
+canvas.addEventListener('dblclick', () => { goal.az = Math.round(goal.az / TAU) * TAU; goal.tilt = 0; spin = 0; setZoom(0); });
+function setZoom(z) {
+  goal.zoom = clamp(z, 0, 1);
+  faceBtn.setAttribute('aria-pressed', goal.zoom > 0.5 ? 'true' : 'false');
+}
+faceBtn.onclick = () => setZoom(goal.zoom > 0.5 ? 0 : 1);
+
+// ---------- pictures for the cards: rendered from the real models, so they follow every model update ----------
+const thumbs = { body: {}, tops: null, bottoms: null, shoes: null };
+const thumbCam = new THREE.PerspectiveCamera(20, 1, 0.05, 40);
+const thumbCanvas = document.createElement('canvas');
+const jobs = [];
+function snapshot(L, { only, box, az, pol, pad }) {
+  const S = Math.min(360, renderer.domElement.width, renderer.domElement.height), pr = renderer.getPixelRatio();
+  const hidden = [];
+  const hide = (o) => { if (o.visible) { hidden.push(o); o.visible = false; } };
+  for (const o of Object.values(loaded)) if (o !== L) hide(o.model);
+  hide(ground); hide(blob);
+  const wasVisible = L.model.visible;
+  L.model.visible = true;
+  if (only) { for (const o of L.meshes) hide(o); only.visible = true; }
+  L.mixer.setTime(0); L.syncBlink();
+  const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+  const d = (Math.max(s.y, s.x, s.z * 0.7) * pad) / (2 * Math.tan(rad(thumbCam.fov / 2)));
+  thumbCam.position.set(c.x + d * Math.sin(az) * Math.sin(pol), c.y + d * Math.cos(pol), c.z + d * Math.cos(az) * Math.sin(pol));
+  thumbCam.lookAt(c);
+  renderer.setScissorTest(true);
+  renderer.setViewport(0, 0, S / pr, S / pr); renderer.setScissor(0, 0, S / pr, S / pr);
+  renderer.clear();
+  renderer.render(scene, thumbCam);
+  thumbCanvas.width = thumbCanvas.height = S;
+  thumbCanvas.getContext('2d').drawImage(renderer.domElement, 0, renderer.domElement.height - S, S, S, 0, 0, S, S);
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, W, H);
+  if (only) only.visible = false;
+  for (const o of hidden) o.visible = true;
+  L.model.visible = wasVisible;
+  info.thumbs++;
+  return thumbCanvas.toDataURL('image/png');
+}
+function queueThumbs(L, withOutfit) {
+  const head = L.headBox.clone();
+  head.min.y -= 0.17; head.max.y += 0.02;                               // head and shoulders
+  jobs.push(() => { thumbs.body[L.k] = snapshot(L, { box: head, az: rad(24), pol: rad(84), pad: 1.02 }); });
+  if (!withOutfit) return;
+  for (const slot of ['tops', 'bottoms', 'shoes']) {
+    const p = L.parts[slot];
+    if (p) jobs.push(() => { thumbs[slot] = snapshot(L, { only: p.mesh, box: p.box, az: rad(24), pol: rad({ shoes: 62, bottoms: 88 }[slot] || 80), pad: 1.3 }); });
+  }
+}
+
+// ---------- sheet: tabs, cards, Next ----------
+const TABS = ['body', 'tops', 'bottoms', 'shoes'];
+let pending = null;
+function card({ img, selected, caption, busy, onPick, label }) {
+  const b = document.createElement('button');
+  b.className = `card${selected ? ' sel' : ''}${busy ? ' busy' : ''}`;
+  b.setAttribute('role', 'option'); b.setAttribute('aria-selected', selected ? 'true' : 'false'); b.setAttribute('aria-label', label);
+  if (img) { const i = new Image(); i.alt = ''; i.draggable = false; i.src = img; b.appendChild(i); }
+  if (caption) { const s = document.createElement('span'); s.className = 'cap'; s.textContent = caption; b.appendChild(s); }
+  if (onPick) b.onclick = onPick;
+  return b;
+}
+function renderGrid() {
+  grid.replaceChildren();
+  if (tab === 'body') {
+    for (const k of ORDER) {
+      grid.appendChild(card({ img: thumbs.body[k], selected: k === current, caption: VERS[k].label, label: `Body type ${VERS[k].label}`,
+        busy: !thumbs.body[k] || pending === k, onPick: () => pick(k) }));
+    }
+  } else {
+    const names = { tops: 'Top', bottoms: 'Bottoms', shoes: 'Shoes' };
+    grid.appendChild(card({ img: thumbs[tab], selected: true, busy: !thumbs[tab], label: `${names[tab]} of this outfit` }));
+  }
+}
+function setTab(t, open = true) {
+  tab = t;
+  document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === t ? 'true' : 'false'));
+  nextBtn.textContent = TABS.indexOf(t) === TABS.length - 1 ? 'Done' : 'Next';
+  goal.tilt = 0; setZoom(0);
+  if (open) sheet.classList.remove('collapsed');
+  renderGrid();
+}
+document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
+nextBtn.onclick = () => {
+  const i = TABS.indexOf(tab);
+  if (i < TABS.length - 1) setTab(TABS[i + 1]);
+  else { setTab('body', false); sheet.classList.add('collapsed'); }
+};
+// the handle: tap to open / close, or drag it up / down
+const grab = $('grab');
+let grabY = null;
+grab.addEventListener('pointerdown', (e) => { grabY = e.clientY; grab.setPointerCapture(e.pointerId); });
+grab.addEventListener('pointerup', (e) => {
+  if (grabY === null) return;
+  const dy = e.clientY - grabY;
+  grabY = null;
+  if (Math.abs(dy) < 12) sheet.classList.toggle('collapsed');
+  else sheet.classList.toggle('collapsed', dy > 0);
+});
+grab.addEventListener('pointercancel', () => { grabY = null; });
+
+function show(k) {
+  current = k; pending = null;
+  for (const L of Object.values(loaded)) L.model.visible = L.k === k;
+  loaded[k].pop = 0;
+  pill.textContent = `PODM Girl · ${VERS[k].label}`;
+  const u = new URL(location.href);
+  u.searchParams.set('v', k);
+  history.replaceState(null, '', u);
+  renderGrid();
+}
+function pick(k) {
+  if (k === current && !pending) return;
+  if (loaded[k]) show(k);
+  else { pending = k; renderGrid(); }                                  // still loading: switch as soon as it is ready
+}
+
+// ---------- start: the chosen version first, the other one in the background ----------
+let clock = Number(Q.get('t') || 0);
+const playing = !Q.has('t') && !Q.has('paused');
+renderGrid();
+try {
+  const first = await loadVersion(current, (p) => { prog.style.width = `${Math.round(p * 100)}%`; });
+  queueThumbs(first, true);
+  show(current);
+  if (['body', 'tops', 'bottoms', 'shoes'].includes(Q.get('focus'))) setTab(Q.get('focus'));
+  if (Q.get('focus') === 'face') setZoom(1);
+  updateCamera(0, true);
+  loadingEl.classList.add('done');
+} catch (err) { fail(err); throw err; }
+
+const timer = new THREE.Timer();
+let frames = 0;
+renderer.setAnimationLoop((now) => {
+  timer.update(now);
+  const real = Math.min(timer.getDelta(), 1);                           // camera easing uses real time, so a slow tab still arrives
+  const dt = Math.min(real, 0.1);
+  if (playing) clock += dt;
+  if (!pointers.size && Math.abs(spin) > 0.01) { goal.az += spin * dt; spin *= Math.exp(-dt * 4.5); }
+  while (jobs.length) { jobs.shift()(); renderGrid(); }
+  const L = loaded[current];
+  L.mixer.setTime(clock % L.duration); L.syncBlink();
+  if (L.pop < 1) {                                                      // small "pop" when the body type changes
+    L.pop = Math.min(1, L.pop + dt / 0.32);
+    const e = 1 - Math.pow(1 - L.pop, 3);
+    L.model.scale.setScalar(0.93 + 0.07 * e);
+  }
+  updateCamera(real, SHOT);
+  renderer.render(scene, camera);
+  if (++frames === 3) info.ready = true;
+});
+
+for (const k of ORDER) {
+  if (loaded[k]) continue;
+  try {
+    const L = await loadVersion(k);
+    queueThumbs(L, false);
+    if (pending === k) show(k);
+  } catch (err) { info.errors.push(`${VERS[k].glb}: ${(err && err.message) || err}`); }
+}

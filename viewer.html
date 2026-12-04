@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>PODM Girl v1 / v2 · CC5 Female Idle 2 · three.js</title>
+<style>
+  :root { --fg: #f4ede6; --dim: #a8988a; --acc: #ff9a3d; --glass: rgba(20, 16, 13, .62); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--fg); overflow: hidden;
+    font: 14px/1.4 "Noto Sans Thai", "Leelawadee UI", "Segoe UI", system-ui, sans-serif; }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+  .ui { position: fixed; z-index: 2; }
+  body.shot .ui, body.shot #loading { display: none !important; }
+  header { top: 20px; left: 24px; pointer-events: none; }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: .04em; font-weight: 600; }
+  header p { margin: 2px 0 0; color: var(--dim); font-size: 13px; }
+  .vers { display: flex; gap: 6px; margin-top: 10px; pointer-events: auto; }
+  .vers button.on { background: var(--acc); color: #1a120b; border-color: var(--acc); font-weight: 600; }
+  .tag { transform: translate(-50%, -100%); padding: 3px 12px; border-radius: 999px; background: var(--glass);
+    border: 1px solid rgba(255, 190, 130, .25); font-weight: 600; letter-spacing: .05em; pointer-events: none; }
+  .panel { top: 20px; right: 20px; width: 250px; padding: 14px 16px; border-radius: 14px; background: var(--glass);
+    backdrop-filter: blur(10px); border: 1px solid rgba(255, 190, 130, .12); }
+  .panel h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--dim); letter-spacing: .05em; cursor: pointer; user-select: none; }
+  .panel h2::after { content: " ▴"; }
+  .panel.collapsed h2 { margin: 0; }
+  .panel.collapsed h2::after { content: " ▾"; }
+  .panel.collapsed > :not(h2) { display: none; }
+  .row { display: grid; grid-template-columns: 18px 1fr 84px; align-items: center; gap: 6px; margin: 5px 0; font-size: 13px; }
+  .row input[type=range] { width: 84px; }
+  .sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 6px; vertical-align: middle; }
+  .sep { height: 1px; background: rgba(255, 255, 255, .08); margin: 10px 0; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { background: rgba(255, 255, 255, .08); color: var(--fg); border: 1px solid rgba(255, 255, 255, .12); border-radius: 9px;
+    padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  button:hover { border-color: var(--acc); }
+  input[type=range] { accent-color: var(--acc); }
+  input[type=checkbox] { accent-color: var(--acc); margin: 0; }
+  .bar { left: 50%; bottom: 20px; transform: translateX(-50%); width: min(720px, calc(100% - 40px)); display: flex; align-items: center;
+    gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--glass); backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 190, 130, .12); }
+  .bar #play { width: 40px; height: 34px; padding: 0; font-size: 16px; }
+  .bar #scrub { flex: 1; }
+  .bar #time { font-variant-numeric: tabular-nums; color: var(--dim); min-width: 118px; text-align: right; font-size: 13px; }
+  .bar select { background: rgba(255, 255, 255, .08); color: var(--fg); border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px; padding: 5px; font: inherit; }
+  #loading { position: fixed; inset: 0; display: grid; place-content: center; gap: 10px; z-index: 3; text-align: center; color: var(--dim); }
+  #loading .track { width: 240px; height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+  #loading i { display: block; height: 100%; width: 0; background: var(--acc); transition: width .2s; }
+  @media (max-width: 720px) { .panel { width: auto; left: auto; right: 12px; top: 12px; max-height: 60vh; overflow: auto; padding: 10px 12px; }
+    .panel:not(.collapsed) { left: 12px; } header { top: 12px; left: 14px; } header h1 { font-size: 18px; } header p { max-width: 230px; }
+    .bar { gap: 8px; padding: 8px 10px; } .bar #time { min-width: 0; font-size: 12px; } }
+</style>
+<script type="importmap">
+{
+ "imports": {
+  "three": "./vendor/three.module.js",
+  "three/addons/loaders/GLTFLoader.js": "./vendor/GLTFLoader.js",
+  "three/addons/loaders/DRACOLoader.js": "./vendor/DRACOLoader.js",
+  "three/addons/lights/RectAreaLightUniformsLib.js": "./vendor/RectAreaLightUniformsLib.js",
+  "three/addons/controls/OrbitControls.js": "./vendor/OrbitControls.js"
+ }
+}
+</script>
+</head>
+<body>
+<canvas id="c" tabindex="0"></canvas>
+
+<div id="loading"><div class="track"><i id="prog"></i></div><span id="loadtxt">กำลังโหลดโมเดล…</span></div>
+
+<header class="ui">
+  <h1>PODM Girl</h1>
+  <p id="sub">CC5 Female Idle 2 · แสงตามฉากใน Blender · three.js</p>
+  <div id="vers" class="vers" role="group" aria-label="เลือกเวอร์ชัน">
+    <button data-v="1">v1</button><button data-v="2">v2</button><button data-v="12">เทียบคู่</button>
+  </div>
+</header>
+<div class="ui tag" id="lab1" hidden>v1</div>
+<div class="ui tag" id="lab2" hidden>v2</div>
+
+<aside class="ui panel" id="panel">
+  <h2 id="panelhead" title="ซ่อน / แสดงแผงแสง">แสง</h2>
+  <div id="lights"></div>
+  <div class="sep"></div>
+  <div class="row"><input type="checkbox" id="shadow" checked><label for="shadow">เงาจากไฟหลัก</label><span></span></div>
+  <div class="row"><input type="checkbox" id="stage"><label for="stage">พื้นเวที</label><span></span></div>
+  <div class="row"><span></span><label for="exposure">ความสว่างรวม</label><input type="range" id="exposure" min="0.25" max="1.5" step="0.01" value="0.64"></div>
+  <div class="sep"></div>
+  <div class="btns">
+    <button id="reset" title="กลับไปมุมกล้องเดียวกับในเรนเดอร์">มุมกล้องเดิม</button>
+    <button id="spin" title="หมุนกล้องรอบตัวละคร">หมุนรอบตัว</button>
+  </div>
+</aside>
+
+<footer class="ui bar">
+  <button id="play" title="เล่น / หยุด (Space)">❚❚</button>
+  <input type="range" id="scrub" min="0" max="1" step="0.001" value="0" aria-label="เลื่อนเวลา">
+  <span id="time">0:00.0 / 0:00.0</span>
+  <select id="speed" aria-label="ความเร็ว">
+    <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+  </select>
+</footer>
+
+<script type="module" src="./main.js?v=94c7456f6d"></script>
+</body>
+</html>

@@ -1,105 +1,138 @@
 <!doctype html>
-<html lang="th">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f3dcc9">
 <link rel="icon" href="data:,">
-<title>PODM Girl v1 / v2 · CC5 Female Idle 2 · three.js</title>
+<title>PODM · Body type</title>
 <style>
-  :root { --fg: #f4ede6; --dim: #a8988a; --acc: #ff9a3d; --glass: rgba(20, 16, 13, .62); }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: #000; color: var(--fg); overflow: hidden;
-    font: 14px/1.4 "Noto Sans Thai", "Leelawadee UI", "Segoe UI", system-ui, sans-serif; }
-  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
-  .ui { position: fixed; z-index: 2; }
-  body.shot .ui, body.shot #loading { display: none !important; }
-  header { top: 20px; left: 24px; pointer-events: none; }
-  header h1 { margin: 0; font-size: 22px; letter-spacing: .04em; font-weight: 600; }
-  header p { margin: 2px 0 0; color: var(--dim); font-size: 13px; }
-  .vers { display: flex; gap: 6px; margin-top: 10px; pointer-events: auto; }
-  .vers button.on { background: var(--acc); color: #1a120b; border-color: var(--acc); font-weight: 600; }
-  .tag { transform: translate(-50%, -100%); padding: 3px 12px; border-radius: 999px; background: var(--glass);
-    border: 1px solid rgba(255, 190, 130, .25); font-weight: 600; letter-spacing: .05em; pointer-events: none; }
-  .panel { top: 20px; right: 20px; width: 250px; padding: 14px 16px; border-radius: 14px; background: var(--glass);
-    backdrop-filter: blur(10px); border: 1px solid rgba(255, 190, 130, .12); }
-  .panel h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--dim); letter-spacing: .05em; cursor: pointer; user-select: none; }
-  .panel h2::after { content: " ▴"; }
-  .panel.collapsed h2 { margin: 0; }
-  .panel.collapsed h2::after { content: " ▾"; }
-  .panel.collapsed > :not(h2) { display: none; }
-  .row { display: grid; grid-template-columns: 18px 1fr 84px; align-items: center; gap: 6px; margin: 5px 0; font-size: 13px; }
-  .row input[type=range] { width: 84px; }
-  .sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 6px; vertical-align: middle; }
-  .sep { height: 1px; background: rgba(255, 255, 255, .08); margin: 10px 0; }
-  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
-  button { background: rgba(255, 255, 255, .08); color: var(--fg); border: 1px solid rgba(255, 255, 255, .12); border-radius: 9px;
-    padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
-  button:hover { border-color: var(--acc); }
-  input[type=range] { accent-color: var(--acc); }
-  input[type=checkbox] { accent-color: var(--acc); margin: 0; }
-  .bar { left: 50%; bottom: 20px; transform: translateX(-50%); width: min(720px, calc(100% - 40px)); display: flex; align-items: center;
-    gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--glass); backdrop-filter: blur(10px);
-    border: 1px solid rgba(255, 190, 130, .12); }
-  .bar #play { width: 40px; height: 34px; padding: 0; font-size: 16px; }
-  .bar #scrub { flex: 1; }
-  .bar #time { font-variant-numeric: tabular-nums; color: var(--dim); min-width: 118px; text-align: right; font-size: 13px; }
-  .bar select { background: rgba(255, 255, 255, .08); color: var(--fg); border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px; padding: 5px; font: inherit; }
-  #loading { position: fixed; inset: 0; display: grid; place-content: center; gap: 10px; z-index: 3; text-align: center; color: var(--dim); }
-  #loading .track { width: 240px; height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .1); overflow: hidden; }
-  #loading i { display: block; height: 100%; width: 0; background: var(--acc); transition: width .2s; }
-  @media (max-width: 720px) { .panel { width: auto; left: auto; right: 12px; top: 12px; max-height: 60vh; overflow: auto; padding: 10px 12px; }
-    .panel:not(.collapsed) { left: 12px; } header { top: 12px; left: 14px; } header h1 { font-size: 18px; } header p { max-width: 230px; }
-    .bar { gap: 8px; padding: 8px 10px; } .bar #time { min-width: 0; font-size: 12px; } }
+  :root { --gold: #c1973a; --ink: #121212; --muted: #7b7772; --card: #f6f1ea; --line: #eeeae4;
+    --peek: 114px; --sheet-h: clamp(340px, 45dvh, 440px); --safe-b: env(safe-area-inset-bottom, 0px); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #e4d9cb; overflow: hidden; overscroll-behavior: none; color: var(--ink); touch-action: manipulation;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    font: 15px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Noto Sans Thai", system-ui, sans-serif; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+
+  /* the phone-shaped app: light studio wall and floor behind a see-through 3D canvas */
+  #app { position: relative; width: 100%; max-width: 480px; height: 100vh; height: 100dvh; margin: 0 auto; overflow: hidden; isolation: isolate;
+    box-shadow: 0 0 70px rgba(90, 60, 20, .2);
+    background:
+      radial-gradient(72% 30% at 50% 24%, rgba(255, 250, 238, .95), rgba(255, 250, 238, 0) 72%),
+      linear-gradient(180deg, #f0d7c4 0%, #f5e1ce 20%, #faecdb 38%, #fdf5e9 47%, #fbf1e2 100%); }
+  .spark { position: absolute; border-radius: 50%; pointer-events: none; opacity: .75;
+    background: radial-gradient(circle, rgba(255, 255, 255, .95) 0, rgba(255, 255, 255, 0) 68%); animation: drift 9s ease-in-out infinite alternate; }
+  @keyframes drift { to { transform: translate3d(6px, -14px, 0); opacity: .35; } }
+  #c { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: none; }
+  #c:active { cursor: grabbing; }
+
+  .top { position: absolute; z-index: 2; top: calc(12px + env(safe-area-inset-top, 0px)); left: 14px; right: 14px; display: flex;
+    justify-content: space-between; align-items: center; pointer-events: none; }
+  .glass { pointer-events: auto; background: rgba(255, 255, 255, .78); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    box-shadow: 0 3px 14px rgba(120, 90, 50, .14); }
+  .pill { border-radius: 999px; padding: 9px 15px; font-weight: 700; font-size: 13px; letter-spacing: .01em; }
+  .round { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; transition: background .2s, color .2s; }
+  .round svg { width: 22px; height: 22px; }
+  .round[aria-pressed="true"] { background: var(--ink); color: #fff; }
+
+  /* bottom sheet */
+  #sheet { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; height: calc(var(--sheet-h) + var(--safe-b)); padding-bottom: var(--safe-b);
+    background: #fff; border-radius: 28px 28px 0 0; box-shadow: 0 -10px 34px rgba(120, 90, 50, .13); display: flex; flex-direction: column;
+    transition: transform .36s cubic-bezier(.2, .85, .25, 1); will-change: transform; }
+  #sheet.collapsed { transform: translateY(calc(var(--sheet-h) - var(--peek))); }
+  #grab { flex: none; height: 30px; display: grid; place-items: center; width: 100%; touch-action: none; }
+  #grab i { width: 44px; height: 5px; border-radius: 5px; background: #c9c5c0; }
+  #tabs { flex: none; height: 84px; display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
+  #tabs button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding-bottom: 8px;
+    color: var(--muted); font-weight: 600; font-size: 15px; }
+  #tabs svg { width: 30px; height: 30px; }
+  #tabs button[aria-selected="true"] { color: var(--ink); font-weight: 800; }
+  #tabs button::after { content: ""; position: absolute; left: 50%; bottom: -1px; width: 46px; height: 4px; margin-left: -23px; border-radius: 4px;
+    background: var(--gold); transform: scaleX(0); }
+  #tabs button[aria-selected="true"]::after { transform: scaleX(1); }
+  #grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); align-content: start; gap: 14px; padding: 18px 18px 8px; }
+  .card { position: relative; aspect-ratio: 1; border-radius: 20px; background: var(--card); transition: transform .15s, box-shadow .2s; }
+  .card:active { transform: scale(.97); }
+  .card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block;
+    -webkit-user-drag: none; user-select: none; }
+  .card.sel { box-shadow: inset 0 0 0 3.5px var(--gold); background: #f8efe1; }
+  .card.sel::after { content: ""; position: absolute; top: -9px; right: -9px; width: 28px; height: 28px; border-radius: 50%; box-shadow: 0 0 0 3px #fff;
+    background: var(--gold) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 12.5l4.2 4.2L18.5 8'/%3E%3C/svg%3E") center / 16px no-repeat; }
+  .card .cap { position: absolute; left: 9px; bottom: 9px; padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, .86);
+    font-size: 11.5px; font-weight: 700; letter-spacing: .02em; }
+  .card.busy::before { content: ""; position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; border-radius: 50%;
+    border: 3px solid rgba(0, 0, 0, .1); border-top-color: var(--gold); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #next { flex: none; margin: 8px 18px 14px; height: 54px; border-radius: 16px; background: var(--ink); color: #fff; font-weight: 800; font-size: 18px;
+    letter-spacing: .01em; transition: transform .15s, opacity .2s; }
+  #next:active { transform: scale(.985); opacity: .9; }
+
+  /* loading */
+  #loading { position: absolute; z-index: 1; left: 0; right: 0; top: 0; bottom: calc(var(--sheet-h) + var(--safe-b)); display: grid; place-content: center;
+    gap: 12px; text-align: center; color: #8b7a66; font-weight: 600; font-size: 14px; transition: opacity .4s; }
+  #loading .track { width: 180px; height: 5px; border-radius: 5px; background: rgba(120, 90, 50, .14); overflow: hidden; }
+  #loading i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--gold); transition: width .2s; }
+  #loading.done { opacity: 0; pointer-events: none; }
+
+  body.shot .top, body.shot #sheet, body.shot #loading, body.shot .spark { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { .spark { animation: none; } #sheet { transition: none; } }
 </style>
 <script type="importmap">
 {
  "imports": {
   "three": "./vendor/three.module.js",
   "three/addons/loaders/GLTFLoader.js": "./vendor/GLTFLoader.js",
-  "three/addons/controls/OrbitControls.js": "./vendor/OrbitControls.js",
-  "three/addons/lights/RectAreaLightUniformsLib.js": "./vendor/RectAreaLightUniformsLib.js"
+  "three/addons/loaders/DRACOLoader.js": "./vendor/DRACOLoader.js",
+  "three/addons/lights/RectAreaLightUniformsLib.js": "./vendor/RectAreaLightUniformsLib.js",
+  "three/addons/controls/OrbitControls.js": "./vendor/OrbitControls.js"
  }
 }
 </script>
 </head>
 <body>
-<canvas id="c" tabindex="0"></canvas>
+<div id="app">
+  <span class="spark" style="left:64%; top:4%; width:12px; height:12px"></span>
+  <span class="spark" style="left:9%; top:25%; width:14px; height:14px; animation-delay:-3s"></span>
+  <span class="spark" style="left:89%; top:28%; width:16px; height:16px; animation-delay:-5s"></span>
+  <span class="spark" style="left:25%; top:30%; width:8px; height:8px; animation-delay:-7s"></span>
+  <span class="spark" style="left:70%; top:7%; width:8px; height:8px; animation-delay:-2s"></span>
 
-<div id="loading"><div class="track"><i id="prog"></i></div><span id="loadtxt">กำลังโหลดโมเดล…</span></div>
+  <canvas id="c" tabindex="0" aria-label="3D character. Drag to turn, pinch to zoom."></canvas>
 
-<header class="ui">
-  <h1>PODM Girl</h1>
-  <p id="sub">CC5 Female Idle 2 · แสงตามฉากใน Blender · three.js</p>
-  <div id="vers" class="vers" role="group" aria-label="เลือกเวอร์ชัน">
-    <button data-v="1">v1</button><button data-v="2">v2</button><button data-v="12">เทียบคู่</button>
+  <div class="top">
+    <span class="pill glass" id="pill">PODM Girl</span>
+    <button class="round glass" id="face" aria-pressed="false" aria-label="Zoom to face" title="Zoom to face">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20M10.5 8v5M8 10.5h5"/></svg>
+    </button>
   </div>
-</header>
-<div class="ui tag" id="lab1" hidden>v1</div>
-<div class="ui tag" id="lab2" hidden>v2</div>
 
-<aside class="ui panel" id="panel">
-  <h2 id="panelhead" title="ซ่อน / แสดงแผงแสง">แสง</h2>
-  <div id="lights"></div>
-  <div class="sep"></div>
-  <div class="row"><input type="checkbox" id="shadow" checked><label for="shadow">เงาจากไฟหลัก</label><span></span></div>
-  <div class="row"><input type="checkbox" id="stage"><label for="stage">พื้นเวที</label><span></span></div>
-  <div class="row"><span></span><label for="exposure">ความสว่างรวม</label><input type="range" id="exposure" min="0.25" max="1.5" step="0.01" value="0.64"></div>
-  <div class="sep"></div>
-  <div class="btns">
-    <button id="reset" title="กลับไปมุมกล้องเดียวกับในเรนเดอร์">มุมกล้องเดิม</button>
-    <button id="spin" title="หมุนกล้องรอบตัวละคร">หมุนรอบตัว</button>
-  </div>
-</aside>
+  <div id="loading"><div class="track"><i id="prog"></i></div><span id="loadtxt">Loading…</span></div>
 
-<footer class="ui bar">
-  <button id="play" title="เล่น / หยุด (Space)">❚❚</button>
-  <input type="range" id="scrub" min="0" max="1" step="0.001" value="0" aria-label="เลื่อนเวลา">
-  <span id="time">0:00.0 / 0:00.0</span>
-  <select id="speed" aria-label="ความเร็ว">
-    <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
-  </select>
-</footer>
-
-<script type="module" src="./main.js?v=253f384a89"></script>
+  <section id="sheet" aria-label="Customize">
+    <button id="grab" aria-label="Show or hide the panel"><i></i></button>
+    <nav id="tabs" role="tablist">
+      <button role="tab" data-tab="body" aria-selected="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12.5" r="7.3"/><path d="M4.9 11c2.7-.2 4.8-1.5 6.3-3.8 1.6 2.4 4.1 3.7 7.2 3.9"/><path d="M9.2 15.3c.8.8 1.7 1.2 2.8 1.2s2-.4 2.8-1.2"/></svg>
+        <span>Body type</span>
+      </button>
+      <button role="tab" data-tab="tops" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 4 3.5 6.6l1.7 4.2 2.6-1V20h8.4V9.8l2.6 1 1.7-4.2L15.5 4c-.6 1.4-1.9 2.1-3.5 2.1S9.1 5.4 8.5 4z"/></svg>
+        <span>Tops</span>
+      </button>
+      <button role="tab" data-tab="bottoms" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10l1.6 16h-5.2L12 9.8 10.6 20H5.4L7 4z"/><path d="M6.7 7.3h10.6"/></svg>
+        <span>Bottoms</span>
+      </button>
+      <button role="tab" data-tab="shoes" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17.5v-5.3c1.9.9 3.7.8 5.2-.5l.7-.6c2 2.5 5 3.8 9.2 4.2 1.8.2 2.9 1 2.9 2.2H3z"/><path d="M3 15h13.5"/></svg>
+        <span>Shoes</span>
+      </button>
+    </nav>
+    <div id="grid" role="listbox" aria-label="Choices"></div>
+    <button id="next">Next</button>
+  </section>
+</div>
+<script type="module" src="./app.js?v=94c7456f6d"></script>
 </body>
 </html>
