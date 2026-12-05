@@ -96,7 +96,10 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
     return pow( clamp( p, 0.0, 1.0 ), vec3( 2.2 ) );
   }`);
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// sharpness follows the device: start at 1.5x (phones are 3x), then the frame loop lowers it when frames get slow and raises it again when smooth
+const DPR_MAX = Math.min(Number(Q.get('dprmax')) || window.devicePixelRatio || 1, 2);   // ?dprmax=2 acts like a phone screen (test)
+let dpr = SHOT ? DPR_MAX : Math.min(DPR_MAX, Number(Q.get('dpr')) || 1.5);
+renderer.setPixelRatio(dpr);
 renderer.setClearColor(0x000000, 0);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.CustomToneMapping;
@@ -223,7 +226,7 @@ for (const L of meta.lights) {
     dir.position.copy(rect.position); dir.target.position.copy(T);
     dir.castShadow = true;
     Object.assign(dir.shadow.camera, { left: -1.5, right: 1.5, top: 1.5, bottom: -1.5, near: 0.5, far: 8 });
-    dir.shadow.mapSize.set(2048, 2048);
+    dir.shadow.mapSize.set(1024, 1024);   // soft floor shadow: 1024 looks the same and costs a quarter
     dir.shadow.bias = -0.0004; dir.shadow.normalBias = 0.02; dir.shadow.radius = 6; dir.shadow.blurSamples = 16;
     scene.add(dir, dir.target);
   }
@@ -1140,13 +1143,27 @@ try {
 
 const timer = new THREE.Timer();
 let frames = 0;
+// average frame time each second: under ~40 fps -> a step less sharp; 3 s in a row over ~55 fps -> a step sharper
+const perf = { t: 0, n: 0, good: 0 };
+function adaptSharpness(real) {
+  if (SHOT || Q.get('dpr') || document.hidden) return;
+  perf.t += real; perf.n++;
+  if (perf.t < 1) return;
+  const avg = perf.t / perf.n; perf.t = 0; perf.n = 0;
+  let next = dpr;
+  if (avg > 1 / 40 && dpr > 1) { next = Math.max(1, dpr - 0.25); perf.good = 0; }
+  else if (avg < 1 / 55 && dpr < DPR_MAX) { if (++perf.good >= 3) { next = Math.min(DPR_MAX, dpr + 0.25); perf.good = 0; } }
+  else perf.good = 0;
+  if (next !== dpr) { dpr = next; renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); info.dpr = dpr; }
+}
 renderer.setAnimationLoop((now) => {
   timer.update(now);
   const real = Math.min(timer.getDelta(), 1);                           // camera easing uses real time, so a slow tab still arrives
   const dt = Math.min(real, 0.1);
   if (playing) clock += dt;
   if (!pointers.size && Math.abs(spin) > 0.01) { goal.az += spin * dt; spin *= Math.exp(-dt * 4.5); }
-  while (jobs.length) { jobs.shift()(); renderGrid(); }
+  if (jobs.length) { jobs.shift()(); if (!jobs.length) renderGrid(); }   // one card picture per frame, no start-up freeze
+  adaptSharpness(real);
   const L = loaded[current];
   const fy = L.floorY ?? FLOOR_Y;
   if (ground.position.y !== fy) { ground.position.y = fy; blob.position.y = fy + 0.002; }
