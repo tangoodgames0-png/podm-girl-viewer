@@ -820,6 +820,9 @@ const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 60);
 const view = { az: rad(Number(Q.get('az') || 0)), pol: rad(85), c: new THREE.Vector3(0, 0.75, 0), h: 1.7, w: 0.8, zoom: 0 };
 const goal = { az: view.az, tilt: 0, zoom: 0 };
 let W = 1, H = 1, tab = 'body', whole = false;
+// locked camera (user, 5 Dec): always the whole-body front frame; drag only turns her left/right (360°), and she springs
+// back to the front as soon as the finger lets go. No zoom, no tilt, tabs don't move the camera. ?shot / ?free = the old free camera.
+const LOCK = !SHOT && !Q.has('free');
 function resize() {
   W = app.clientWidth; H = app.clientHeight;
   renderer.setSize(W, H, false);
@@ -831,7 +834,7 @@ const _c = new THREE.Vector3(), _f = new THREE.Vector3();
 function updateCamera(dt, snap) {
   const L = loaded[current];
   if (!L) return;
-  const P = whole ? (L.focus.whole || L.focus.body) : (L.focus[tab] || L.focus.body), F = L.focus.face;
+  const P = LOCK ? L.focus.body : whole ? (L.focus.whole || L.focus.body) : (L.focus[tab] || L.focus.body), F = L.focus.face;
   if (L.headBone && L.headOff) F.c.copy(L.headBone.getWorldPosition(_f)).add(L.headOff);   // the face view follows the head
   if (L.headBone && L.hairOff) L.focus.hair.c.copy(L.headBone.getWorldPosition(_f)).add(L.hairOff);   // so does the hair view
   const k = snap ? 1 : 1 - Math.exp(-dt * 7);
@@ -857,7 +860,7 @@ function updateCamera(dt, snap) {
   camera.lookAt(view.c);
 }
 
-// drag = turn (and tilt a little), two fingers / wheel = closer to the face, double tap = front view
+// drag = turn left/right only (no tilt), two fingers / wheel = closer to the face, double tap = front view
 const pointers = new Map();
 let pinch = 0, spin = 0, lastMove = 0;
 const pinchDist = () => { const [a, b] = [...pointers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
@@ -874,10 +877,10 @@ canvas.addEventListener('pointermove', (e) => {
   p.x = e.clientX; p.y = e.clientY;
   if (pointers.size === 1) {
     const now = performance.now();
-    goal.az -= dx * 0.0095;
-    spin = (-dx * 0.0095) / Math.max(0.008, (now - lastMove) / 1000);
-    lastMove = now;
-    goal.tilt = clamp(goal.tilt - dy * 0.004, rad(-16), rad(7));
+    const turn = LOCK ? TAU / clamp(W, 320, 900) : 0.0095;   // locked: one swipe across the screen = a full turn
+    goal.az -= dx * turn;
+    spin = LOCK ? 0 : (-dx * turn) / Math.max(0.008, (now - lastMove) / 1000);
+    lastMove = now;   // vertical drag does nothing: the camera only turns left/right
   } else if (pointers.size === 2) {
     const d = pinchDist();
     setZoom(goal.zoom + (d - pinch) / 200);
@@ -887,6 +890,7 @@ canvas.addEventListener('pointermove', (e) => {
 const release = (e) => {
   pointers.delete(e.pointerId);
   if (performance.now() - lastMove > 80) spin = 0;
+  if (LOCK && !pointers.size) { goal.az = Math.round(goal.az / TAU) * TAU; spin = 0; return; }   // let go: back to the front, the short way
   if (whole && !pointers.size) wholeFrame(loaded[current]);   // turned her: re-measure the zoom-out frame
 };
 canvas.addEventListener('pointerup', release);
@@ -894,6 +898,7 @@ canvas.addEventListener('pointercancel', release);
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); setZoom(goal.zoom - e.deltaY * 0.0016); }, { passive: false });
 canvas.addEventListener('dblclick', () => { goal.az = Math.round(goal.az / TAU) * TAU; goal.tilt = 0; spin = 0; setZoom(0); });
 function setZoom(z) {
+  if (LOCK) { goal.zoom = 0; return; }
   goal.zoom = clamp(z, 0, 1);
   if (goal.zoom > 0) { setWhole(false); cancelAutoWhole(); }   // zooming in by hand wins over the automatic zoom-out
   faceBtn.setAttribute('aria-pressed', goal.zoom > 0.5 ? 'true' : 'false');
@@ -918,11 +923,13 @@ function wholeFrame(L) {
   L.focus.whole = { c: new THREE.Vector3(0, (y0 + y1) / 2, 0), h: (y1 - y0) * 1.38, w: 0.8, pol: rad(85) };
 }
 function setWhole(on) {
+  if (LOCK) { whole = false; return; }
   whole = on;
   if (on) wholeFrame(loaded[current]);
   wholeBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
 }
 wholeBtn.onclick = () => { const on = !whole; setZoom(0); goal.tilt = 0; spin = 0; setWhole(on); };
+if (LOCK) faceBtn.parentElement.style.display = 'none';   // locked camera: no zoom buttons
 
 // ---------- pictures for the cards: rendered from the real models, so they follow every model update ----------
 const thumbs = { body: {}, hair: {}, tops: null, bottoms: null, shoes: null };
@@ -1011,7 +1018,7 @@ let idleTimer = 0, idleArmed = false;
 function armAutoWhole() { idleArmed = true; restartIdle(); }
 function restartIdle() {
   clearTimeout(idleTimer);
-  if (!idleArmed) return;
+  if (!idleArmed || LOCK) return;
   idleTimer = setTimeout(() => {
     idleArmed = false;
     if (!whole && !pointers.size) { setZoom(0); goal.tilt = 0; setWhole(true); }
