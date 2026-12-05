@@ -2,12 +2,14 @@
 // It loads the same files as the technical viewer (index.html / main.js): assets/podm_v*.glb + assets/scene_podm_v*.json,
 // and uses the same lights and colour pipeline. Only the stage, the camera and the UI differ.
 // ?v=1|2 start version  ?hair=bun|ponytail|bob|braids start hairstyle
-// test hooks: ?shot (no UI) &t=4.2 (fixed time in the animation) &az=30 (degrees) &focus=body|face|hair|tops|bottoms|shoes
+// ?top=<key> &bottom=<key> &shoes=<key> &head=<key> &acc=<key>,<key>  outfit pieces to wear (keys of assets/outfits.json)
+// test hooks: ?shot (no UI) &t=4.2 (fixed time in the animation) &az=30 (degrees) &focus=body|face|hair|tops|bottoms|shoes|head|acc
 //   &speed=0.6 (idle speed, default VERS[..].speed)
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.has('shot');
@@ -22,7 +24,7 @@ if (SHOT) document.body.classList.add('shot');
 // speed: how fast the body plays its idle (1 = as made; the user found Idle_F_Toon too fast, 2026-12-04).
 // Blinks always play at real speed. ?speed=0.6 to try another speed.
 const VERS = {
-  1: { glb: 'assets/podm_v1.glb?v=feae4e1c3e', scene: 'assets/scene_podm_v1.json?v=629b3e540e', look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75 },
+  1: { glb: 'assets/podm_v1.glb?v=cadb4eb51f', scene: 'assets/scene_podm_v1.json?v=b544681fda', look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75 },
 };
 const ORDER = Object.keys(VERS);
 let current = ORDER.includes(Q.get('v')) ? Q.get('v') : ORDER[0];
@@ -53,6 +55,28 @@ const HAIRS = [
   { id: 'braids', label: 'Braids', glb: 'assets/hair_braids.glb?v=303f95f685', spring: BRAID_SPRING },
 ];
 info.hairs = ['bun']; info.hairMissing = [];
+
+// outfit pieces (contract: Shared\PODM_Production\PLAN.md section 5). assets/outfits.json lists them:
+//   { default: { top, bottom, shoes }, items: [{ key, slot, name, glb, thumb, hide: [Skin_<zone>...], spring?, conflicts? }] }
+// A piece file = the character's armature + the piece's skinned meshes; it is bound to the character's bones by name like a
+// hair file. One piece per slot (top, bottom, shoes, head, acc:neck|hands|wrists|back|waist). The body is one mesh split
+// into skin zones (materials Skin_<zone>); a zone that a worn piece covers in every frame is hidden, so no skin pokes through.
+// Without the catalog (an older model with the outfit inside) the page works as before.
+const OUTFITS_URL = 'assets/outfits.json?v=3f99b6e83b';
+const TAB_SLOTS = { tops: (s) => s === 'top', bottoms: (s) => s === 'bottom', shoes: (s) => s === 'shoes', head: (s) => s === 'head', acc: (s) => s.startsWith('acc:') };
+const OPTIONAL_TABS = ['head', 'acc'];                                   // these can be empty ("None")
+let catalog = null;
+info.outfit = []; info.outfitErrors = [];
+
+// hair and eye colours (made by PODM Blender, Shared\PODM_Production\web\colors). assets/colors.json lists them:
+//   { hair: [{ id, name, default?, swatch: {mid, light, shadow}, maps: { 'podm_v1.glb': { PODM_Hair: 'assets/...', 'Skin_*': ... },
+//     'hair_bob.glb': {...} } }], eye: [{ id, name, default?, swatch: {mid, rim}, maps: { 'podm_v1.glb': { PODM_Eye: ... } } }] }
+// A colour swaps the colour picture of the named materials ('Skin_*' = every material starting with Skin_: the brows are on
+// the skin picture). The default colour is the model's own picture. ?hairColor=<id>&eyeColor=<id> picks them from the address.
+const COLORS_URL = 'assets/colors.json?v=100a084a11';
+let colorList = null;
+const look = { hair: null, eye: null }, colorLoading = { hair: false, eye: false };
+info.colors = look;
 
 const $ = (id) => document.getElementById(id);
 const app = $('app'), canvas = $('c'), sheet = $('sheet'), grid = $('grid'), nextBtn = $('next'), faceBtn = $('face'), pill = $('pill');
@@ -116,7 +140,8 @@ function patchMaterial(m, U, extra) {
       (/Skin/i.test(m.name) ? '\n reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.10, 0.035, 0.02);' : ''));
     if (extra) extra(s);
   };
-  m.customProgramCacheKey = () => `podm-${m.name}-${extra ? 'x' : ''}`;
+  // the skin zones are copies of one skin material: one shader program for all of them
+  m.customProgramCacheKey = () => `podm-${/^Skin_/.test(m.name) ? 'Skin_zone' : m.name}-${extra ? 'x' : ''}`;
   m.needsUpdate = true;
 }
 function closedEyePatch(closedTex, blink) {
@@ -153,12 +178,26 @@ function fail(err) {
 
 let metas = {};
 try {
-  await Promise.all(ORDER.map(async (k) => {
+  await Promise.all([...ORDER.map(async (k) => {
     const r = await fetch(VERS[k].scene);
     if (!r.ok) throw new Error(`${VERS[k].scene}: ${r.status}`);
     metas[k] = await r.json();
-  }));
+  }), (async () => {                                                    // optional: no catalog = the outfit inside the model
+    try {
+      const r = await fetch(OUTFITS_URL);
+      if (r.ok) catalog = await r.json();
+    } catch (err) { info.outfitErrors.push(`catalog: ${(err && err.message) || err}`); }
+  })(), (async () => {                                                  // optional: no list = no colour choice
+    try {
+      const r = await fetch(COLORS_URL);
+      if (r.ok) colorList = await r.json();
+    } catch (err) { info.errors.push(`colours: ${(err && err.message) || err}`); }
+  })()]);
 } catch (err) { fail(err); throw err; }
+if (colorList) for (const kind of ['hair', 'eye']) {
+  const q = Q.get(`${kind}Color`), list = colorList[kind] || [];
+  look[kind] = list.some((c) => c.id === q) ? q : (list.find((c) => c.default) || list[0] || {}).id || null;
+}
 const meta = metas[current];
 const FLOOR_Y = meta.floor_z || 0;
 const T = bvec(meta.target);
@@ -275,10 +314,11 @@ async function loadVersion(k, onProgress) {
     closedTex.colorSpace = THREE.SRGBColorSpace; closedTex.flipY = false;
     limitTexture(closedTex);
   }
-  const textures = new Set(), meshes = [];
+  const textures = new Set(), meshes = [], zones = {};
   model.traverse((o) => {
     if (!o.isMesh) return;
     meshes.push(o);
+    if (/^Skin_/.test(o.material.name)) (zones[o.material.name] ||= []).push(o);
     o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
     const m = o.material;
     if (m.map) textures.add(m.map);
@@ -294,6 +334,7 @@ async function loadVersion(k, onProgress) {
     if (/Hair/i.test(m.name) || /Hair/i.test(o.name)) hair = o;
   });
   for (const t of textures) limitTexture(t);
+  const skin = mergeSkinZones(zones, meshes);
 
   // measurements in the rest pose (before the animation moves anything)
   model.visible = false;
@@ -320,20 +361,41 @@ async function loadVersion(k, onProgress) {
     hair: { c: headC.clone().add(new THREE.Vector3(0, -headS.y * 0.32, 0)), h: headS.y * 2.45, w: headS.x * 2.6, pol: rad(86) },
     tops: part('tops', 2.2, 86), bottoms: part('bottoms', 3.5, 85), shoes: part('shoes', 3.6, 70),
   };
+  // until a piece is worn: the usual place of each slot on the body
+  const band = (y0, y1, kh, w, pol) => ({ c: new THREE.Vector3(0, FLOOR_Y + height * (y0 + y1) / 2, 0), h: height * (y1 - y0) * kh, w, pol: rad(pol) });
+  const fallback = { tops: band(0.5, 0.82, 2.2, 0.6, 86), bottoms: band(0.3, 0.55, 3.5, 0.5, 85), shoes: band(0, 0.09, 3.6, 0.4, 70), head: focus.hair, acc: focus.body };
+  for (const [t, f] of Object.entries(fallback)) if (!focus[t]) focus[t] = f;
   const hairOff = headBone ? focus.hair.c.clone().sub(headBone.getWorldPosition(new THREE.Vector3())) : null;
 
   // the body tracks play at the version's speed, the blink tracks (morph weights) at real speed
   const mixer = new THREE.AnimationMixer(model);
   const speed = Number(Q.get('speed')) || V.speed || 1;
   const bodyActs = [], faceActs = [];
+  // A clip named "<clip>_<hair id>" (e.g. Animation_bob) is the same idle made for that hairstyle (the ear touch rests on
+  // the bob instead of going through it). Only one body clip plays at a time: the hairstyle's own, else the plain one.
+  const hairIds = ['bun', ...HAIRS.map((h) => h.id)], hairActs = {};
   let duration = 0;
   for (const clip of gltf.animations) {
-    const face = clip.tracks.filter((t) => t.name.endsWith('.morphTargetInfluences'));
+    const forHair = hairIds.find((id) => clip.name.endsWith(`_${id}`));
+    // (blink tracks of the merged skin zones point at meshes that are gone: dropped; a hairstyle clip blinks the same, so its
+    // blink tracks are not played twice)
+    const face = forHair ? [] : clip.tracks.filter((t) => t.name.endsWith('.morphTargetInfluences') && model.getObjectByName(t.name.slice(0, -'.morphTargetInfluences'.length)));
     const body = clip.tracks.filter((t) => !t.name.endsWith('.morphTargetInfluences'));
-    if (body.length) { const a = mixer.clipAction(new THREE.AnimationClip(`${clip.name}_body`, clip.duration, body)); a.play(); bodyActs.push(a); }
+    if (body.length) {
+      const a = mixer.clipAction(new THREE.AnimationClip(`${clip.name}_body`, clip.duration, body));
+      a.play(); bodyActs.push(a);
+      if (forHair) hairActs[forHair] = a;
+    }
     if (face.length) { const a = mixer.clipAction(new THREE.AnimationClip(`${clip.name}_face`, clip.duration, face)); a.play(); faceActs.push(a); }
     duration = Math.max(duration, clip.duration);
   }
+  const hairVariants = new Set(Object.values(hairActs));
+  const clipFor = (hairId) => {
+    const own = hairActs[hairId];
+    for (const a of bodyActs) a.setEffectiveWeight(own ? (a === own ? 1 : 0) : (hairVariants.has(a) ? 0 : 1));
+    info.clip = own ? own.getClip().name.replace(/_body$/, '') : (bodyActs.find((a) => !hairVariants.has(a)) || { getClip: () => ({ name: '' }) }).getClip().name.replace(/_body$/, '');
+  };
+  clipFor('bun');
   // t = seconds on the page clock; the body is at t * speed in its own loop
   const pose = (t) => {
     for (const a of bodyActs) a.time = (t * speed) % a.getClip().duration;
@@ -347,21 +409,68 @@ async function loadVersion(k, onProgress) {
     for (const [o, eb] of eyeDarks) eb.value = o.morphTargetInfluences[0];
   };
   info.loaded.push(k);
-  return (loaded[k] = { k, model, meshes, mixer, pose, speed, duration: duration || 1, syncBlink, parts, focus, headBone, headOff, hairOff, headBox, height, pop: 1,
-    U, hair, hairs: {}, springs: {}, hairSel: 'bun' });
+  return (loaded[k] = { k, model, meshes, mixer, pose, clipFor, speed, duration: duration || 1, syncBlink, parts, focus, fallback, headBone, headOff, hairOff, headBox, height, pop: 1,
+    U, hair, hairs: {}, springs: {}, hairSel: 'bun', zones, skin, worn: {}, loading: {}, base: [...meshes] });
+}
+
+// The body's skin zones (one mesh in Blender, one glTF primitive per zone) are drawn as one mesh: an outfit hides a zone
+// by leaving its triangles out of the index, so the body stays one draw call instead of ~20. The head zone (it carries the
+// blink shapes) and anything that does not fit stay separate meshes and are hidden the plain way.
+function mergeSkinZones(zones, meshes) {
+  // glTF gives every primitive of a mesh the same morph targets; only zones whose targets move nothing are merged (all but the
+  // head). Blender writes float noise (~1e-7) into the normal deltas of the still zones: below 1e-5 counts as nothing.
+  const still = (g) => Object.values(g.morphAttributes).every((list) => list.every((a) => a.array.every((v) => Math.abs(v) < 1e-5)));
+  const names = Object.keys(zones).filter((n) => zones[n].length === 1 && still(zones[n][0].geometry));
+  if (names.length < 2) return null;
+  const ms = names.map((n) => zones[n][0]), a = ms[0];
+  // GLTFLoader gives every primitive its own Skeleton object over the same bones
+  const sameBones = (s) => s.bones.length === a.skeleton.bones.length && s.bones.every((b, i) => b === a.skeleton.bones[i]);
+  if (!ms.every((m) => m.isSkinnedMesh && m.geometry.index && sameBones(m.skeleton) && m.parent === a.parent && m.bindMatrix.equals(a.bindMatrix))) return null;
+  let geo = null;
+  try {
+    geo = mergeGeometries(ms.map((m) => { const g = m.geometry.clone(); g.morphAttributes = {}; return g; }), true);
+  } catch { geo = null; }
+  if (!geo) return null;
+  const ranges = {};
+  names.forEach((n, i) => { ranges[n] = [geo.groups[i].start, geo.groups[i].count]; });
+  geo.clearGroups();
+  const full = geo.index.array.slice();
+  const mesh = new THREE.SkinnedMesh(geo, a.material);
+  mesh.name = 'PODM_Skin_Zones';
+  mesh.position.copy(a.position); mesh.quaternion.copy(a.quaternion); mesh.scale.copy(a.scale);
+  mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
+  a.parent.add(mesh);
+  mesh.bind(a.skeleton, a.bindMatrix.clone());
+  for (const m of ms) { m.removeFromParent(); meshes.splice(meshes.indexOf(m), 1); m.geometry.dispose(); }
+  meshes.push(mesh);
+  return { mesh, ranges, full, names: new Set(names) };
+}
+function hideZones(L, hide) {
+  for (const [name, ms] of Object.entries(L.zones)) if (!(L.skin && L.skin.names.has(name))) for (const m of ms) m.visible = !hide.has(name);
+  if (!L.skin) return;
+  const { mesh, ranges, full } = L.skin, idx = mesh.geometry.index;
+  let n = 0;
+  for (const [name, [s, c]] of Object.entries(ranges)) {
+    if (hide.has(name)) continue;
+    idx.array.set(full.subarray(s, s + c), n); n += c;
+  }
+  mesh.geometry.setDrawRange(0, n);
+  idx.needsUpdate = true;
 }
 
 // ---------- hairstyles ----------
 // a bone that only the hair file has (e.g. a braid chain): a copy goes under the same parent bone in the character
-function adoptBone(L, b) {
+// (added: the new bones go in this list, so an outfit piece can take its own bones away again)
+function adoptBone(L, b, added) {
   const have = L.model.getObjectByName(b.name);
   if (have) return have;
   if (!b.parent || !b.parent.isBone) return null;
-  const parent = adoptBone(L, b.parent);
+  const parent = adoptBone(L, b.parent, added);
   if (!parent) return null;
   const o = new THREE.Bone();
   o.name = b.name; o.position.copy(b.position); o.quaternion.copy(b.quaternion); o.scale.copy(b.scale);
   parent.add(o);
+  if (added) added.push(o);
   return o;
 }
 // bind the skinned hair mesh of a hair file to the character's own bones (by name), so it follows the animation
@@ -389,7 +498,19 @@ function setHair(L, id) {
   L.hairSel = id;
   if (L.hair) L.hair.visible = id === 'bun';
   for (const [k, m] of Object.entries(L.hairs)) m.visible = k === id;
+  L.clipFor(id);                                                         // the idle made for this hairstyle, if there is one
+  fitToHair(L);
   if (changed && L.springs[id]) L.springs[id].reset(90);                 // start from the rest shape, already hanging
+}
+// A piece that sits on the hair (a headband, a clip) can carry one shape key per hairstyle, named "hair_<id>"
+// (hair_bun, hair_bob, hair_braids, hair_ponytail): the shape that sits right on that hairstyle. The shape of the
+// hairstyle she wears is on, the others off; a piece without such keys stays as it is.
+function fitToHair(L) {
+  for (const p of Object.values(L.worn)) for (const m of p.meshes) {
+    const d = m.morphTargetDictionary;
+    if (!d || !m.morphTargetInfluences) continue;
+    for (const [name, i] of Object.entries(d)) if (name.startsWith('hair_')) m.morphTargetInfluences[i] = name === `hair_${L.hairSel}` ? 1 : 0;
+  }
 }
 
 // spring hair (VRM-style spring bones): every bone of a chain has a tail point that keeps its speed (minus drag),
@@ -421,8 +542,8 @@ class SpringHair {
     for (const ch of this.chains) for (const j of ch) { j.cur.copy(j.tail).applyMatrix4(j.b.matrixWorld); j.prev.copy(j.cur); }
     for (let i = 0; i < settle; i++) this.step(SPRING_STEP);
   }
-  update(dt) {                                                           // after the animation pose, before the draw
-    this.L.model.updateMatrixWorld(true);
+  update(dt, worldDone = false) {                                        // after the animation pose, before the draw
+    if (!worldDone) this.L.model.updateMatrixWorld(true);
     this.acc = Math.min(this.acc + dt, SPRING_STEP * 6);
     while (this.acc >= SPRING_STEP) { this.step(SPRING_STEP); this.acc -= SPRING_STEP; }
   }
@@ -453,11 +574,240 @@ async function loadHairs(L) {
     try {
       attachHair(L, h.id, await gltfLoader.loadAsync(h.glb), h.spring);
       info.hairs.push(h.id);
+      if (colorList) await applyColor(L, 'hair');                       // in the chosen colour before its card picture is taken
       queueHairThumb(L, h.id);
       if (wantHair === h.id) { setHair(L, h.id); wantHair = null; }
     } catch (err) { info.hairMissing.push(`${h.id}: ${(err && err.message) || err}`); }
     renderGrid();
   }
+}
+
+// ---------- hair and eye colours ----------
+const colorTex = new Map(), colorTexDone = new Map();                    // picture path -> Promise<Texture> / Texture (only the shown ones stay)
+const colorRun = { hair: 0, eye: 0 };
+const fileOf = (p) => p.split('?')[0].split('/').pop();
+// every material that some colour of this kind changes, with the file and the material key of the list
+function colorTargets(L, kind) {
+  const mats = new Map();
+  for (const c of colorList[kind] || []) for (const [file, keys] of Object.entries(c.maps || {})) {
+    const h = HAIRS.find((x) => x.glb && fileOf(x.glb) === file);
+    const meshes = file === fileOf(VERS[L.k].glb) ? L.base : h && L.hairs[h.id] ? [L.hairs[h.id]] : [];
+    for (const key of Object.keys(keys)) for (const o of meshes) for (const m of [].concat(o.material)) {
+      if (key.endsWith('*') ? m.name.startsWith(key.slice(0, -1)) : m.name === key) mats.set(m, { file, key });
+    }
+  }
+  return mats;
+}
+// a colour picture with the same settings as the model's own (sRGB, flipY off, wrap, filters, uv channel)
+function loadColorTex(path, like) {
+  if (!colorTex.has(path)) {
+    colorTex.set(path, new THREE.ImageLoader().loadAsync(path).then((img) => {
+      const t = like ? like.clone() : Object.assign(new THREE.Texture(), { flipY: false, colorSpace: THREE.SRGBColorSpace });
+      t.source = new (THREE.TextureSource || THREE.Source)(img); t.name = path; t.needsUpdate = true;   // own source: the clone shared the model's
+      limitTexture(t);
+      colorTexDone.set(path, t);
+      return t;
+    }).catch((err) => { colorTex.delete(path); throw err; }));
+  }
+  return colorTex.get(path);
+}
+// put the chosen colour (look[kind]) on every material of this kind; GPU copies that nothing shows any more are freed
+async function applyColor(L, kind, newThumbs = false) {
+  if (!colorList || !L || !look[kind]) return;
+  const run = ++colorRun[kind];
+  const c = colorList[kind].find((x) => x.id === look[kind]);
+  const targets = colorTargets(L, kind), want = [];
+  for (const [m, { file, key }] of targets) {
+    if (!('podmMap' in m.userData)) m.userData.podmMap = m.map;           // the model's own picture = the default colour
+    const p = c && c.maps && c.maps[file] && c.maps[file][key];
+    want.push([m, p ? loadColorTex(p, m.userData.podmMap) : Promise.resolve(m.userData.podmMap)]);
+  }
+  colorLoading[kind] = true;
+  let tex;
+  try { tex = await Promise.all(want.map((w) => w[1])); } catch (err) {
+    info.errors.push(`colour ${look[kind]}: ${(err && err.message) || err}`);
+    if (run === colorRun[kind]) colorLoading[kind] = false;
+    return;
+  }
+  if (run !== colorRun[kind]) return;                                    // a newer pick came in meanwhile
+  colorLoading[kind] = false;
+  let changed = false;
+  want.forEach(([m], i) => { if (m.map !== tex[i]) { m.map = tex[i]; changed = true; } });
+  const inUse = new Set();
+  for (const k of ['hair', 'eye']) for (const [m] of colorTargets(L, k)) if (m.map) inUse.add(m.map);
+  for (const [m] of targets) { const o = m.userData.podmMap; if (o && !inUse.has(o)) o.dispose(); }   // uploaded again if picked again
+  const mine = new Set((colorList[kind] || []).flatMap((x) => Object.values(x.maps || {}).flatMap((ks) => Object.values(ks))));
+  for (const [p, t] of [...colorTexDone]) if (mine.has(p) && !inUse.has(t)) { t.dispose(); colorTexDone.delete(p); colorTex.delete(p); }
+  if (changed && newThumbs) {                                            // the hair and body cards show the new colour
+    for (const h of HAIRS) if (h.id === 'bun' || L.hairs[h.id]) queueHairThumb(L, h.id);
+    queueThumbs(L, false);
+  }
+}
+function pickColor(kind, id) {
+  if (!colorList || look[kind] === id || !(colorList[kind] || []).some((c) => c.id === id)) return;
+  look[kind] = id;
+  const u = new URL(location.href), d = (colorList[kind].find((c) => c.default) || {}).id;
+  if (id === d) u.searchParams.delete(`${kind}Color`); else u.searchParams.set(`${kind}Color`, id);
+  history.replaceState(null, '', u);
+  renderGrid();
+  applyColor(loaded[current], kind, true).then(renderGrid);
+}
+
+// ---------- outfit pieces ----------
+const itemOf = (key) => catalog && catalog.items.find((it) => it.key === key);
+// card caption: the set the piece belongs to ("classic-navy-female-top" -> "Classic Navy", "podm-basic-top" -> "PODM Basic")
+const setName = (it) => it.set || (it.key.includes('-female-') ? it.key.split('-female-')[0] : it.key.split('-').slice(0, -1).join('-'))
+  .split('-').map((w) => (w === 'podm' ? 'PODM' : w[0].toUpperCase() + w.slice(1))).join(' ');
+function disposeObject(root) {
+  root.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    for (const m of o.material ? [].concat(o.material) : []) {
+      for (const v of Object.values(m)) if (v && v.isTexture) v.dispose();
+      m.dispose();
+    }
+  });
+}
+// bind a piece file's skinned meshes to the character's bones (by name); spring chains get their own swing
+function attachPiece(L, it, gltf) {
+  const src = [];
+  gltf.scene.traverse((o) => { if (o.isSkinnedMesh) src.push(o); });
+  if (!src.length) throw new Error('no skinned mesh in the file');
+  const added = [], binds = [];
+  for (const m of src) {
+    const bones = m.skeleton.bones.map((b) => adoptBone(L, b, added));
+    const lost = m.skeleton.bones.filter((b, i) => !bones[i]).map((b) => b.name);
+    if (lost.length) { for (const b of added.reverse()) b.removeFromParent(); throw new Error(`bones not in the character: ${lost.slice(0, 5).join(', ')}`); }
+    binds.push(bones);
+  }
+  const spring = it.spring ? new SpringHair(L, gltf.scene, { stiffness: 0.9, drag: 0.3, gravity: 0.45, hit: 0.02, r: 0.03, colliders: [], ...it.spring }) : null;
+  const box = new THREE.Box3();
+  src.forEach((m, i) => {
+    m.removeFromParent();
+    m.bind(new THREE.Skeleton(binds[i], m.skeleton.boneInverses.map((x) => x.clone())), m.bindMatrix.clone());
+    m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
+    for (const mat of [].concat(m.material)) {
+      for (const v of Object.values(mat)) if (v && v.isTexture) limitTexture(v);
+      patchMaterial(mat, L.U, null);
+    }
+    L.model.add(m); L.meshes.push(m);
+    m.updateMatrixWorld(true);
+    box.union(geoBox(m));                                                // the bind (rest) pose: steady framing for the tab
+  });
+  if (spring) spring.reset(90);
+  return { key: it.key, item: it, meshes: src, spring, box, added };
+}
+function takeOff(L, p) {
+  for (const m of p.meshes) {
+    m.removeFromParent(); const i = L.meshes.indexOf(m); if (i >= 0) L.meshes.splice(i, 1);
+    disposeObject(m); m.skeleton.dispose();                              // the skeleton's bone texture too
+  }
+  for (const b of p.added.reverse()) b.removeFromParent();
+  if (L.worn[p.item.slot] === p) delete L.worn[p.item.slot];
+}
+// skin zones under the worn pieces are hidden; the tab cameras frame the worn pieces
+function outfitChanged(L) {
+  // Neck accessories can carry a fitted shape named top_<catalog key> for each collar.
+  // An unlisted top (or no top) uses the exported base shape.
+  const necklace = L.worn['acc:neck'];
+  if (necklace) {
+    const fit = L.worn.top ? 'top_' + L.worn.top.key : null;
+    for (const mesh of necklace.meshes) {
+      for (const [name, index] of Object.entries(mesh.morphTargetDictionary || {})) {
+        if (name.startsWith('top_')) mesh.morphTargetInfluences[index] = Number(name === fit);
+      }
+    }
+  }
+  hideZones(L, new Set(Object.values(L.worn).flatMap((p) => p.item.hide || [])));
+  for (const [t, has] of Object.entries(TAB_SLOTS)) {
+    const box = new THREE.Box3();
+    for (const p of Object.values(L.worn)) if (has(p.item.slot)) box.union(p.box);
+    if (box.isEmpty()) { L.focus[t] = L.fallback[t]; continue; }
+    const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+    const [kh, pol] = { tops: [2.2, 86], bottoms: [3.5, 85], shoes: [3.6, 70], head: [2.2, 86], acc: [1.6, 85] }[t];
+    L.focus[t] = { c, h: Math.max(s.y * kh, 0.35), w: Math.max(s.x * 1.9, 0.3), pol: rad(pol) };
+  }
+  info.outfit = Object.values(L.worn).map((p) => p.key).sort();
+  L.floorY = floorUnder(L);
+}
+// The floor (and the soft shadow under her) goes where the soles really are: the lowest point of the worn shoes, or of the
+// bare feet, over the whole idle loop. The scene file's floor height was 3-4 cm above the soles, so the shoes sank into it.
+const _sole = new THREE.Vector3();
+function floorUnder(L) {
+  const ms = (L.worn.shoes ? L.worn.shoes.meshes : [L.skin && L.skin.mesh, ...(L.zones.Skin_Foot || [])]).filter((m) => m && m.isSkinnedMesh && m.parent);
+  if (!ms.length || !L.duration) return FLOOR_Y;
+  const pick = ms.map((m) => {                                          // the lowest 5 cm of each mesh in its rest shape: the soles
+    const pos = m.geometry.attributes.position, ids = [];
+    m.geometry.computeBoundingBox();
+    const lim = m.geometry.boundingBox.min.y + 0.05;
+    for (let i = 0; i < pos.count; i++) if (pos.getY(i) < lim) ids.push(i);
+    return [m, pos, ids];
+  });
+  let min = Infinity;
+  const n = 16, loop = L.duration / L.speed;
+  for (let s = 0; s < n; s++) {
+    L.pose((s / n) * loop); L.model.updateMatrixWorld(true);           // the render loop poses her again before the next frame
+    for (const [m, pos, ids] of pick) for (const i of ids) {
+      m.applyBoneTransform(i, _sole.fromBufferAttribute(pos, i)).applyMatrix4(m.matrixWorld);
+      if (_sole.y < min) min = _sole.y;
+    }
+  }
+  return Number.isFinite(min) ? min : FLOOR_Y;
+}
+// put a piece on (loads its file); the piece in the same slot comes off once the new one is in
+async function wear(L, key) {
+  const it = itemOf(key);
+  if (!it) { info.outfitErrors.push(`${key}: not in the catalog`); return; }
+  if (L.worn[it.slot] && L.worn[it.slot].key === key) return;
+  L.loading[it.slot] = key; renderGrid();
+  let gltf;
+  try { gltf = await gltfLoader.loadAsync(it.glb); } catch (err) {
+    info.outfitErrors.push(`${key}: ${(err && err.message) || err}`);
+    if (L.loading[it.slot] === key) delete L.loading[it.slot];
+    renderGrid(); return;
+  }
+  if (L.loading[it.slot] !== key) { disposeObject(gltf.scene); return; } // another pick for this slot came in meanwhile
+  delete L.loading[it.slot];
+  let p;
+  try { p = attachPiece(L, it, gltf); } catch (err) { info.outfitErrors.push(`${key}: ${err.message}`); disposeObject(gltf.scene); renderGrid(); return; }
+  if (L.worn[it.slot]) takeOff(L, L.worn[it.slot]);
+  L.worn[it.slot] = p;
+  // every piece mixes with every other (cards, not fixed outfits); a pair that cannot be worn together is listed in either
+  // piece's conflicts: an extra comes off, a top / bottom / shoes goes back to the default piece of its slot
+  const clash = Object.values(L.worn).filter((q) => q !== p && ((it.conflicts || []).includes(q.key) || (q.item.conflicts || []).includes(key)));
+  for (const q of clash) {
+    const d = catalog && catalog.default && catalog.default[q.item.slot];
+    if (['top', 'bottom', 'shoes'].includes(q.item.slot) && d && d !== q.key && !(it.conflicts || []).includes(d)) wear(L, d);
+    else takeOff(L, q);
+  }
+  fitToHair(L);
+  outfitChanged(L);
+  if (L === loaded[current]) syncOutfitUrl(L);
+  renderGrid();
+}
+function takeOffSlot(L, slot) {
+  delete L.loading[slot];
+  if (L.worn[slot]) takeOff(L, L.worn[slot]);
+  outfitChanged(L); syncOutfitUrl(L); renderGrid();
+}
+// the address keeps every piece that is not the default, so a link shows the same look
+function syncOutfitUrl(L) {
+  if (!catalog) return;
+  const u = new URL(location.href), d = catalog.default || {};
+  for (const s of ['top', 'bottom', 'shoes', 'head']) {
+    const w = L.worn[s] && L.worn[s].key;
+    if (w && w !== d[s]) u.searchParams.set(s, w); else u.searchParams.delete(s);
+  }
+  const acc = Object.values(L.worn).filter((p) => p.item.slot.startsWith('acc:')).map((p) => p.key);
+  if (acc.length) u.searchParams.set('acc', acc.join(',')); else u.searchParams.delete('acc');
+  history.replaceState(null, '', u);
+}
+// the look to start with: the catalog default, then the address (?top= &bottom= &shoes= &head= &acc=a,b)
+function startLook() {
+  const d = { ...(catalog.default || {}) };
+  for (const s of ['top', 'bottom', 'shoes', 'head']) if (Q.get(s) && itemOf(Q.get(s))) d[s] = Q.get(s);
+  const keys = Object.values(d);
+  for (const k of (Q.get('acc') || '').split(',')) if (k && itemOf(k)) keys.push(k);
+  return keys;
 }
 
 // ---------- camera: frames the piece of the active tab in the free area above the sheet; drag turns, pinch / wheel goes to the face ----------
@@ -600,6 +950,12 @@ function queueHairThumb(L, id) {
 
 // ---------- sheet: tabs, cards, Next ----------
 const TABS = ['body', 'hair', 'tops', 'bottoms', 'shoes'];
+if (catalog) for (const t of OPTIONAL_TABS) {                           // Head / Extras only when the catalog has such pieces
+  if (!catalog.items.some((it) => TAB_SLOTS[t](it.slot))) continue;
+  TABS.push(t);
+  document.querySelector(`#tabs button[data-tab="${t}"]`).hidden = false;
+}
+$('tabs').classList.toggle('many', TABS.length > 5);
 let pending = null;
 let wantHair = HAIRS.some((h) => h.id === Q.get('hair')) && Q.get('hair') !== 'bun' ? Q.get('hair') : null;   // applied once that file is in
 function pickHair(id) {
@@ -611,14 +967,42 @@ function pickHair(id) {
   history.replaceState(null, '', u);
   renderGrid();
 }
-function card({ img, selected, caption, busy, onPick, label }) {
+function pickPiece(key) {
+  const L = loaded[current], it = itemOf(key);
+  if (!L || !it) return;
+  const optional = !['top', 'bottom', 'shoes'].includes(it.slot);
+  if (optional && L.worn[it.slot] && L.worn[it.slot].key === key) takeOffSlot(L, it.slot);   // tap again = take it off
+  else wear(L, key);
+}
+function card({ img, selected, caption, busy, onPick, label, none }) {
   const b = document.createElement('button');
-  b.className = `card${selected ? ' sel' : ''}${busy ? ' busy' : ''}`;
+  b.className = `card${selected ? ' sel' : ''}${busy ? ' busy' : ''}${none ? ' none' : ''}`;
+  if (none) b.textContent = none;
   b.setAttribute('role', 'option'); b.setAttribute('aria-selected', selected ? 'true' : 'false'); b.setAttribute('aria-label', label);
   if (img) { const i = new Image(); i.alt = ''; i.draggable = false; i.src = img; b.appendChild(i); }
   if (caption) { const s = document.createElement('span'); s.className = 'cap'; s.textContent = caption; b.appendChild(s); }
   if (onPick) b.onclick = onPick;
   return b;
+}
+// a row of colour dots on the Hair tab (hair colour, eye colour)
+function swatchRow(kind) {
+  const title = kind === 'hair' ? 'Hair color' : 'Eye color';
+  const row = document.createElement('div');
+  row.className = 'swatches'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', title);
+  const lbl = document.createElement('span');
+  lbl.className = 'lbl'; lbl.textContent = title; row.appendChild(lbl);
+  for (const c of colorList[kind]) {
+    const sel = look[kind] === c.id, s = c.swatch || {};
+    const b = document.createElement('button');
+    b.className = `sw${sel ? ' sel' : ''}${sel && colorLoading[kind] ? ' busy' : ''}`;
+    b.setAttribute('aria-pressed', sel ? 'true' : 'false'); b.setAttribute('aria-label', `${title} ${c.name}`); b.title = c.name;
+    b.style.background = kind === 'hair'
+      ? `linear-gradient(135deg, ${s.light || s.mid} 0%, ${s.mid} 48%, ${s.shadow || s.mid} 100%)`
+      : `radial-gradient(circle at 50% 56%, #1c1212 0 15%, ${s.mid} 17% 50%, ${s.rim || s.mid} 74%)`;
+    b.onclick = () => pickColor(kind, c.id);
+    row.appendChild(b);
+  }
+  return row;
 }
 function renderGrid() {
   grid.replaceChildren();
@@ -629,10 +1013,22 @@ function renderGrid() {
     }
   } else if (tab === 'hair') {
     const L = loaded[current];
+    if (colorList) for (const kind of ['hair', 'eye']) if ((colorList[kind] || []).length > 1) grid.appendChild(swatchRow(kind));
     for (const h of HAIRS) {
       if (h.id !== 'bun' && !(L && L.hairs[h.id])) continue;            // missing or still loading: no card
       grid.appendChild(card({ img: thumbs.hair[h.id], selected: L && L.hairSel === h.id, caption: h.label, label: `Hairstyle ${h.label}`,
         busy: !thumbs.hair[h.id], onPick: () => pickHair(h.id) }));
+    }
+  } else if (catalog) {
+    const L = loaded[current], has = TAB_SLOTS[tab];
+    const worn = L ? Object.values(L.worn).filter((p) => has(p.item.slot)) : [];
+    if (OPTIONAL_TABS.includes(tab)) {
+      grid.appendChild(card({ none: 'None', selected: L && !worn.length, label: 'None',
+        onPick: () => { if (L) for (const s of new Set([...worn.map((p) => p.item.slot), ...Object.keys(L.loading).filter(has)])) takeOffSlot(L, s); } }));
+    }
+    for (const it of catalog.items.filter((i) => has(i.slot))) {
+      grid.appendChild(card({ img: it.thumb, caption: setName(it), label: it.name, selected: worn.some((p) => p.key === it.key),
+        busy: L && L.loading[it.slot] === it.key, onPick: () => pickPiece(it.key) }));
     }
   } else {
     const names = { tops: 'Top', bottoms: 'Bottoms', shoes: 'Shoes' };
@@ -688,11 +1084,13 @@ const playing = !Q.has('t') && !Q.has('paused');
 renderGrid();
 try {
   const first = await loadVersion(current, (p) => { prog.style.width = `${Math.round(p * 100)}%`; });
+  await Promise.all([...(catalog ? startLook().map((k) => wear(first, k)) : []),   // dressed and coloured before the first frame
+    ...(colorList ? ['hair', 'eye'].map((kind) => applyColor(first, kind)) : [])]);
   queueThumbs(first, true);
   show(current);
   first.model.visible = true; updateCamera(0, true);
   await renderer.compileAsync(scene, camera);   // compile every shader in parallel before the first frame (was a 3.5-4 s freeze on the first draw)
-  if (TABS.includes(Q.get('focus'))) setTab(Q.get('focus'));
+  if (TABS.includes(Q.get('focus')) || (catalog && OPTIONAL_TABS.includes(Q.get('focus')))) setTab(Q.get('focus'));
   if (Q.get('focus') === 'face') setZoom(1);
   updateCamera(0, true);
   loadingEl.classList.add('done');
@@ -708,8 +1106,13 @@ renderer.setAnimationLoop((now) => {
   if (!pointers.size && Math.abs(spin) > 0.01) { goal.az += spin * dt; spin *= Math.exp(-dt * 4.5); }
   while (jobs.length) { jobs.shift()(); renderGrid(); }
   const L = loaded[current];
+  const fy = L.floorY ?? FLOOR_Y;
+  if (ground.position.y !== fy) { ground.position.y = fy; blob.position.y = fy + 0.002; }
   L.pose(clock); L.syncBlink();
-  if (L.springs[L.hairSel]) L.springs[L.hairSel].update(real);          // real time: the braids still settle when paused
+  // swinging parts (braids, outfit springs) in real time, so they still settle when paused; one world update for all of them
+  const sps = Object.values(L.worn).map((p) => p.spring).filter(Boolean);
+  if (L.springs[L.hairSel]) sps.push(L.springs[L.hairSel]);
+  if (sps.length) { L.model.updateMatrixWorld(true); for (const s of sps) s.update(real, true); }
   if (L.pop < 1) {                                                      // small "pop" when the body type changes
     L.pop = Math.min(1, L.pop + dt / 0.32);
     const e = 1 - Math.pow(1 - L.pop, 3);
@@ -720,7 +1123,9 @@ renderer.setAnimationLoop((now) => {
   if (++frames === 3) info.ready = true;
 });
 
-if (Q.has('debug')) window.__podm = { THREE, scene, loaded, renderer, camera };   // test hook: inspect the models / measure draw cost from the console
+// test hook: inspect the models, measure draw cost, put pieces on / off from the console
+if (Q.has('debug')) window.__podm = { THREE, scene, loaded, renderer, camera, wear: (k) => wear(loaded[current], k), takeOff: (s) => takeOffSlot(loaded[current], s),
+  color: (kind, id) => pickColor(kind, id) };
 await loadHairs(loaded[current]);                                      // hairstyles of the shown character, in the background
 for (const k of ORDER) {
   if (loaded[k]) continue;
