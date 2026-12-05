@@ -62,7 +62,7 @@ info.hairs = ['bun']; info.hairMissing = [];
 // hair file. One piece per slot (top, bottom, shoes, head, acc:neck|hands|wrists|back|waist). The body is one mesh split
 // into skin zones (materials Skin_<zone>); a zone that a worn piece covers in every frame is hidden, so no skin pokes through.
 // Without the catalog (an older model with the outfit inside) the page works as before.
-const OUTFITS_URL = 'assets/outfits.json?v=3f99b6e83b';
+const OUTFITS_URL = 'assets/outfits.json?v=38a48bac47';
 const TAB_SLOTS = { tops: (s) => s === 'top', bottoms: (s) => s === 'bottom', shoes: (s) => s === 'shoes', head: (s) => s === 'head', acc: (s) => s.startsWith('acc:') };
 const OPTIONAL_TABS = ['head', 'acc'];                                   // these can be empty ("None")
 let catalog = null;
@@ -892,10 +892,10 @@ canvas.addEventListener('wheel', (e) => { e.preventDefault(); setZoom(goal.zoom 
 canvas.addEventListener('dblclick', () => { goal.az = Math.round(goal.az / TAU) * TAU; goal.tilt = 0; spin = 0; setZoom(0); });
 function setZoom(z) {
   goal.zoom = clamp(z, 0, 1);
-  if (goal.zoom > 0) setWhole(false);
+  if (goal.zoom > 0) { setWhole(false); cancelAutoWhole(); }   // zooming in by hand wins over the automatic zoom-out
   faceBtn.setAttribute('aria-pressed', goal.zoom > 0.5 ? 'true' : 'false');
 }
-faceBtn.onclick = () => setZoom(goal.zoom > 0.5 ? 0 : 1);
+faceBtn.onclick = () => { cancelAutoWhole(); setZoom(goal.zoom > 0.5 ? 0 : 1); };
 // zoom-out button: the whole body, whatever tab is open (a tab change or zooming in ends it)
 // the frame is measured on the posed model (wide pieces like tails or wings swing with the idle), kept on her centre line
 const _wv = new THREE.Vector3();
@@ -1000,9 +1000,22 @@ function pickPiece(key) {
   const L = loaded[current], it = itemOf(key);
   if (!L || !it) return;
   const optional = !['top', 'bottom', 'shoes'].includes(it.slot);
-  if (optional && L.worn[it.slot] && L.worn[it.slot].key === key) takeOffSlot(L, it.slot);   // tap again = take it off
-  else wear(L, key);
+  if (optional && L.worn[it.slot] && L.worn[it.slot].key === key) { takeOffSlot(L, it.slot); armAutoWhole(); }   // tap again = take it off
+  else { idleArmed = false; clearTimeout(idleTimer); wear(L, key).then(armAutoWhole); }   // count from when the piece is on
 }
+// after putting a piece on: 3 s with no touch -> zoom out to the whole body by itself
+let idleTimer = 0, idleArmed = false;
+function armAutoWhole() { idleArmed = true; restartIdle(); }
+function restartIdle() {
+  clearTimeout(idleTimer);
+  if (!idleArmed) return;
+  idleTimer = setTimeout(() => {
+    idleArmed = false;
+    if (!whole && !pointers.size) { setZoom(0); goal.tilt = 0; setWhole(true); }
+  }, 3000);
+}
+function cancelAutoWhole() { idleArmed = false; clearTimeout(idleTimer); }
+for (const ev of ['pointerdown', 'wheel', 'keydown']) document.addEventListener(ev, restartIdle, { capture: true, passive: true });
 function card({ img, selected, caption, busy, onPick, label, none }) {
   const b = document.createElement('button');
   b.className = `card${selected ? ' sel' : ''}${busy ? ' busy' : ''}${none ? ' none' : ''}`;
@@ -1068,7 +1081,7 @@ function setTab(t, open = true) {
   tab = t;
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === t ? 'true' : 'false'));
   nextBtn.textContent = TABS.indexOf(t) === TABS.length - 1 ? 'Done' : 'Next';
-  goal.tilt = 0; setZoom(0); setWhole(false);
+  goal.tilt = 0; setZoom(0); setWhole(false); cancelAutoWhole();
   if (open) sheet.classList.remove('collapsed');
   renderGrid();
 }
