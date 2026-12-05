@@ -911,7 +911,8 @@ function wholeFrame(L) {
       x = Math.max(x, Math.abs(_wv.x * ca - _wv.z * sa)); y0 = Math.min(y0, _wv.y); y1 = Math.max(y1, _wv.y);
     }
   });
-  L.focus.whole = { c: new THREE.Vector3(0, (y0 + y1) / 2, 0), h: (y1 - y0) * 1.1, w: x * 2 * 1.3, pol: rad(85) };
+  // framed on her height only (head pieces included); wide pieces such as tails may run off the sides
+  L.focus.whole = { c: new THREE.Vector3(0, (y0 + y1) / 2, 0), h: (y1 - y0) * 1.38, w: 0.8, pol: rad(85) };
 }
 function setWhole(on) {
   whole = on;
