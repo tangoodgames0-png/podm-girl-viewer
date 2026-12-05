@@ -834,7 +834,7 @@ const _c = new THREE.Vector3(), _f = new THREE.Vector3();
 function updateCamera(dt, snap) {
   const L = loaded[current];
   if (!L) return;
-  const P = LOCK ? L.focus.body : whole ? (L.focus.whole || L.focus.body) : (L.focus[tab] || L.focus.body), F = L.focus.face;
+  const P = LOCK ? (L.focus.whole || L.focus.body) : whole ? (L.focus.whole || L.focus.body) : (L.focus[tab] || L.focus.body), F = L.focus.face;
   if (L.headBone && L.headOff) F.c.copy(L.headBone.getWorldPosition(_f)).add(L.headOff);   // the face view follows the head
   if (L.headBone && L.hairOff) L.focus.hair.c.copy(L.headBone.getWorldPosition(_f)).add(L.hairOff);   // so does the hair view
   const k = snap ? 1 : 1 - Math.exp(-dt * 7);
@@ -862,12 +862,12 @@ function updateCamera(dt, snap) {
 
 // drag = turn left/right only (no tilt), two fingers / wheel = closer to the face, double tap = front view
 const pointers = new Map();
-let pinch = 0, spin = 0, lastMove = 0;
+let pinch = 0, spin = 0, lastMove = 0, backTimer = 0;
 const pinchDist = () => { const [a, b] = [...pointers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  spin = 0;
+  spin = 0; clearTimeout(backTimer);
   if (pointers.size === 2) pinch = pinchDist();
 });
 canvas.addEventListener('pointermove', (e) => {
@@ -890,7 +890,11 @@ canvas.addEventListener('pointermove', (e) => {
 const release = (e) => {
   pointers.delete(e.pointerId);
   if (performance.now() - lastMove > 80) spin = 0;
-  if (LOCK && !pointers.size) { goal.az = Math.round(goal.az / TAU) * TAU; spin = 0; return; }   // let go: back to the front, the short way
+  if (LOCK && !pointers.size) {   // let go: 2 s later she turns back to the front, the short way
+    spin = 0; clearTimeout(backTimer);
+    backTimer = setTimeout(() => { if (!pointers.size) goal.az = Math.round(goal.az / TAU) * TAU; }, 2000);
+    return;
+  }
   if (whole && !pointers.size) wholeFrame(loaded[current]);   // turned her: re-measure the zoom-out frame
 };
 canvas.addEventListener('pointerup', release);
@@ -923,7 +927,7 @@ function wholeFrame(L) {
   L.focus.whole = { c: new THREE.Vector3(0, (y0 + y1) / 2, 0), h: (y1 - y0) * 1.38, w: 0.8, pol: rad(85) };
 }
 function setWhole(on) {
-  if (LOCK) { whole = false; return; }
+  if (LOCK) { whole = true; wholeFrame(loaded[current]); return; }   // locked camera = always the zoom-out frame
   whole = on;
   if (on) wholeFrame(loaded[current]);
   wholeBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -1140,6 +1144,7 @@ try {
     ...(colorList ? ['hair', 'eye'].map((kind) => applyColor(first, kind)) : [])]);
   queueThumbs(first, true);
   show(current);
+  if (LOCK) setWhole(true);
   first.model.visible = true; updateCamera(0, true);
   await renderer.compileAsync(scene, camera);   // compile every shader in parallel before the first frame (was a 3.5-4 s freeze on the first draw)
   if (TABS.includes(Q.get('focus')) || (catalog && OPTIONAL_TABS.includes(Q.get('focus')))) setTab(Q.get('focus'));
