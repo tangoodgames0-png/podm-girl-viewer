@@ -24,7 +24,7 @@ if (SHOT) document.body.classList.add('shot');
 // speed: how fast the body plays its idle (1 = as made; the user found Idle_F_Toon too fast, 2026-12-04).
 // Blinks always play at real speed. ?speed=0.6 to try another speed.
 const VERS = {
-  1: { glb: 'assets/podm_v1.glb?v=cadb4eb51f', scene: 'assets/scene_podm_v1.json?v=b544681fda', look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75 },
+  1: { glb: 'assets/podm_v1.glb?v=af0a6a239d', scene: 'assets/scene_podm_v1.json?v=edd3bc4981', look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75 },
 };
 const ORDER = Object.keys(VERS);
 let current = ORDER.includes(Q.get('v')) ? Q.get('v') : ORDER[0];
@@ -62,7 +62,7 @@ info.hairs = ['bun']; info.hairMissing = [];
 // hair file. One piece per slot (top, bottom, shoes, head, acc:neck|hands|wrists|back|waist). The body is one mesh split
 // into skin zones (materials Skin_<zone>); a zone that a worn piece covers in every frame is hidden, so no skin pokes through.
 // Without the catalog (an older model with the outfit inside) the page works as before.
-const OUTFITS_URL = 'assets/outfits.json?v=a4a291a7e7';
+const OUTFITS_URL = 'assets/outfits.json?v=5c80cd9531';
 const TAB_SLOTS = { tops: (s) => s === 'top', bottoms: (s) => s === 'bottom', shoes: (s) => s === 'shoes', head: (s) => s === 'head', acc: (s) => s.startsWith('acc:') };
 const OPTIONAL_TABS = ['head', 'acc'];                                   // these can be empty ("None")
 let catalog = null;
