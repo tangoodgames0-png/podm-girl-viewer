@@ -79,7 +79,7 @@ const look = { hair: null, eye: null }, colorLoading = { hair: false, eye: false
 info.colors = look;
 
 const $ = (id) => document.getElementById(id);
-const app = $('app'), canvas = $('c'), sheet = $('sheet'), grid = $('grid'), nextBtn = $('next'), faceBtn = $('face'), pill = $('pill');
+const app = $('app'), canvas = $('c'), sheet = $('sheet'), grid = $('grid'), nextBtn = $('next'), faceBtn = $('face'), wholeBtn = $('whole'), pill = $('pill');
 const rad = THREE.MathUtils.degToRad, clamp = THREE.MathUtils.clamp, TAU = Math.PI * 2;
 
 // ---------- renderer (see-through canvas: the studio wall and floor are the page background) ----------
@@ -726,6 +726,7 @@ function outfitChanged(L) {
     const [kh, pol] = { tops: [2.2, 86], bottoms: [3.5, 85], shoes: [3.6, 70], head: [2.2, 86], acc: [1.6, 85] }[t];
     L.focus[t] = { c, h: Math.max(s.y * kh, 0.35), w: Math.max(s.x * 1.9, 0.3), pol: rad(pol) };
   }
+  if (whole) wholeFrame(L);
   info.outfit = Object.values(L.worn).map((p) => p.key).sort();
   L.floorY = floorUnder(L);
 }
@@ -815,7 +816,7 @@ const FOV = 26;
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 60);
 const view = { az: rad(Number(Q.get('az') || 0)), pol: rad(85), c: new THREE.Vector3(0, 0.75, 0), h: 1.7, w: 0.8, zoom: 0 };
 const goal = { az: view.az, tilt: 0, zoom: 0 };
-let W = 1, H = 1, tab = 'body';
+let W = 1, H = 1, tab = 'body', whole = false;
 function resize() {
   W = app.clientWidth; H = app.clientHeight;
   renderer.setSize(W, H, false);
@@ -827,7 +828,7 @@ const _c = new THREE.Vector3(), _f = new THREE.Vector3();
 function updateCamera(dt, snap) {
   const L = loaded[current];
   if (!L) return;
-  const P = L.focus[tab] || L.focus.body, F = L.focus.face;
+  const P = whole ? (L.focus.whole || L.focus.body) : (L.focus[tab] || L.focus.body), F = L.focus.face;
   if (L.headBone && L.headOff) F.c.copy(L.headBone.getWorldPosition(_f)).add(L.headOff);   // the face view follows the head
   if (L.headBone && L.hairOff) L.focus.hair.c.copy(L.headBone.getWorldPosition(_f)).add(L.hairOff);   // so does the hair view
   const k = snap ? 1 : 1 - Math.exp(-dt * 7);
@@ -835,7 +836,9 @@ function updateCamera(dt, snap) {
   const z = view.zoom * view.zoom * (3 - 2 * view.zoom);
   view.az += (goal.az - view.az) * (snap ? 1 : 1 - Math.exp(-dt * 14));
   view.pol += (THREE.MathUtils.lerp(P.pol, F.pol, z) + goal.tilt - view.pol) * k;
-  view.c.lerp(_c.copy(P.c).lerp(F.c, z), k);
+  _c.copy(P.c).lerp(F.c, z);
+  _c.x = 0; _c.z = 0;   // camera locked on the character's centre line: wide pieces (tails, wings) and the idle sway never push her off-centre
+  view.c.lerp(_c, k);
   view.h += (THREE.MathUtils.lerp(P.h, F.h, z) - view.h) * k;
   view.w += (THREE.MathUtils.lerp(P.w, F.w, z) - view.w) * k;
 
@@ -881,6 +884,7 @@ canvas.addEventListener('pointermove', (e) => {
 const release = (e) => {
   pointers.delete(e.pointerId);
   if (performance.now() - lastMove > 80) spin = 0;
+  if (whole && !pointers.size) wholeFrame(loaded[current]);   // turned her: re-measure the zoom-out frame
 };
 canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', release);
@@ -888,9 +892,33 @@ canvas.addEventListener('wheel', (e) => { e.preventDefault(); setZoom(goal.zoom 
 canvas.addEventListener('dblclick', () => { goal.az = Math.round(goal.az / TAU) * TAU; goal.tilt = 0; spin = 0; setZoom(0); });
 function setZoom(z) {
   goal.zoom = clamp(z, 0, 1);
+  if (goal.zoom > 0) setWhole(false);
   faceBtn.setAttribute('aria-pressed', goal.zoom > 0.5 ? 'true' : 'false');
 }
 faceBtn.onclick = () => setZoom(goal.zoom > 0.5 ? 0 : 1);
+// zoom-out button: the whole body, whatever tab is open (a tab change or zooming in ends it)
+// the frame is measured on the posed model (wide pieces like tails or wings swing with the idle), kept on her centre line
+const _wv = new THREE.Vector3();
+function wholeFrame(L) {
+  if (!L) return;
+  let x = 0.4, y0 = FLOOR_Y, y1 = FLOOR_Y + L.height;
+  const ca = Math.cos(goal.az), sa = Math.sin(goal.az);   // across the screen at the current turn
+  L.model.traverse((o) => {
+    if (!o.isSkinnedMesh || !o.visible) return;
+    const pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i += 5) {
+      o.getVertexPosition(i, _wv); o.localToWorld(_wv);
+      x = Math.max(x, Math.abs(_wv.x * ca - _wv.z * sa)); y0 = Math.min(y0, _wv.y); y1 = Math.max(y1, _wv.y);
+    }
+  });
+  L.focus.whole = { c: new THREE.Vector3(0, (y0 + y1) / 2, 0), h: (y1 - y0) * 1.1, w: x * 2 * 1.3, pol: rad(85) };
+}
+function setWhole(on) {
+  whole = on;
+  if (on) wholeFrame(loaded[current]);
+  wholeBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+wholeBtn.onclick = () => { const on = !whole; setZoom(0); goal.tilt = 0; spin = 0; setWhole(on); };
 
 // ---------- pictures for the cards: rendered from the real models, so they follow every model update ----------
 const thumbs = { body: {}, hair: {}, tops: null, bottoms: null, shoes: null };
@@ -1039,7 +1067,7 @@ function setTab(t, open = true) {
   tab = t;
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === t ? 'true' : 'false'));
   nextBtn.textContent = TABS.indexOf(t) === TABS.length - 1 ? 'Done' : 'Next';
-  goal.tilt = 0; setZoom(0);
+  goal.tilt = 0; setZoom(0); setWhole(false);
   if (open) sheet.classList.remove('collapsed');
   renderGrid();
 }
