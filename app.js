@@ -10,9 +10,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { hemOf, prepareCover, prepareMask, preparePush, tuckBottom, tuckCrop, tuckInner, tuckOn, prepareFront, markInner, prepareOver, liftKept, setOver, markBottom, prepareAbove } from './tuck.js?v=18663dbeba';
 
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.has('shot');
+if (Q.get('tuck') === '0') tuckOn.value = 0;                             // ?tuck=0: draw bottoms whole (no tuck mask), to compare
 const info = (window.__info = { errors: [], ready: false, loaded: [], thumbs: 0 });
 window.addEventListener('error', (e) => info.errors.push(String(e.message)));
 window.addEventListener('unhandledrejection', (e) => info.errors.push(String((e.reason && e.reason.message) || e.reason)));
@@ -24,7 +26,7 @@ if (SHOT) document.body.classList.add('shot');
 // speed: how fast the body plays its idle (1 = as made; the user found Idle_F_Toon too fast, 2026-12-04).
 // Blinks always play at real speed. ?speed=0.6 to try another speed.
 const VERS = {
-  1: { glb: 'assets/podm_v1.glb?v=af0a6a239d', scene: 'assets/scene_podm_v1.json?v=edd3bc4981', look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75 },
+  1: { glb: 'assets/podm_v1.glb?v=6069e36c79', scene: 'assets/scene_podm_v1.json?v=edd3bc4981', look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75 },
 };
 const ORDER = Object.keys(VERS);
 let current = ORDER.includes(Q.get('v')) ? Q.get('v') : ORDER[0];
@@ -62,8 +64,8 @@ info.hairs = ['bun']; info.hairMissing = [];
 // hair file. One piece per slot (top, bottom, shoes, head, acc:neck|hands|wrists|back|waist). The body is one mesh split
 // into skin zones (materials Skin_<zone>); a zone that a worn piece covers in every frame is hidden, so no skin pokes through.
 // Without the catalog (an older model with the outfit inside) the page works as before.
-const OUTFITS_URL = 'assets/outfits.json?v=5c80cd9531';
-const TAB_SLOTS = { tops: (s) => s === 'top', bottoms: (s) => s === 'bottom', shoes: (s) => s === 'shoes', head: (s) => s === 'head', acc: (s) => s.startsWith('acc:') };
+const OUTFITS_URL = 'assets/outfits.json?v=2c3a8363be';
+const TAB_SLOTS = { tops: (s) => s === 'top' || s === 'outer', bottoms: (s) => s === 'bottom', shoes: (s) => s === 'shoes', head: (s) => s === 'head', acc: (s) => s.startsWith('acc:') };
 const OPTIONAL_TABS = ['head', 'acc'];                                   // these can be empty ("None")
 let catalog = null;
 info.outfit = []; info.outfitErrors = [];
@@ -95,7 +97,7 @@ THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars
     p = ( p - 0.42 ) * uLookC + 0.42;
     return pow( clamp( p, 0.0, 1.0 ), vec3( 2.2 ) );
   }`);
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, stencil: true });
 // sharpness follows the device: start at 1.5x (phones are 3x), then the frame loop lowers it when frames get slow and raises it again when smooth
 const DPR_MAX = Math.min(Number(Q.get('dprmax')) || window.devicePixelRatio || 1, 2);   // ?dprmax=2 acts like a phone screen (test)
 let dpr = SHOT ? DPR_MAX : Math.min(DPR_MAX, Number(Q.get('dpr')) || 1.5);
@@ -205,7 +207,7 @@ const meta = metas[current];
 const FLOOR_Y = meta.floor_z || 0;
 const T = bvec(meta.target);
 
-// ---------- lights: Blender area lights -> RectAreaLight (same size, power -> radiance), key light also casts the shadow ----------
+// ---------- lights: Blender area lights -> RectAreaLight (same size, power -> radiance), the floor shadow has its own light ----------
 // The Blender scene was lit for a black background. The bright app stage needs a softer, brighter character: more exposure,
 // more fill and world light, less orange rim. ?exposure=0.64&amb=0&m_Ref_Fill=1&m_Ref_Rim_Warm=1 gives the plain Blender values back.
 const STAGE = { exposure: 0.85, amb: 0.3, lights: { Ref_Key: 1, Ref_Fill: 1.6, Ref_Rim_Warm: 0.35, Ref_Rim_Back: 1, Ref_Top: 1, Ref_Bounce: 1 } };
@@ -224,17 +226,21 @@ for (const L of meta.lights) {
     const dir = new THREE.DirectionalLight(lin(L.color), radiance * KEY_SHADOW_SHARE * (w * h) / (d * d));
     rect.intensity = radiance * (1 - KEY_SHADOW_SHARE);
     dir.position.copy(rect.position); dir.target.position.copy(T);
-    dir.castShadow = true;
-    Object.assign(dir.shadow.camera, { left: -1.5, right: 1.5, top: 1.5, bottom: -1.5, near: 0.5, far: 8 });
-    dir.shadow.mapSize.set(1024, 1024);   // soft floor shadow: 1024 looks the same and costs a quarter
-    dir.shadow.bias = -0.0004; dir.shadow.normalBias = 0.02; dir.shadow.radius = 6; dir.shadow.blurSamples = 16;
+    dir.castShadow = false;
+    // soft floor shadow (user choice): a shadow-only light from almost straight above, so a soft pool sits under her
+    // feet; its own intensity is next to nothing, the lighting is unchanged
+    const sh = new THREE.DirectionalLight(0xffffff, 1e-6);
+    sh.position.set(T.x + 0.25, T.y + 5, T.z + 0.6); sh.target.position.copy(T); sh.castShadow = true;
+    Object.assign(sh.shadow.camera, { left: -1.2, right: 1.2, top: 1.2, bottom: -1.2, near: 0.5, far: 10 });
+    sh.shadow.mapSize.set(1024, 1024); sh.shadow.bias = -0.0004; sh.shadow.normalBias = 0.02; sh.shadow.radius = 14; sh.shadow.blurSamples = 24;
+    scene.add(sh, sh.target);
     scene.add(dir, dir.target);
   }
 }
 scene.add(new THREE.AmbientLight(lin(meta.ambient.color), Math.PI));   // strength is per material (uAmb): v1 0.15, v2 0.4
 
 // ---------- floor: only the shadow is drawn, plus a soft contact shadow under the feet ----------
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ color: 0x5b4127, opacity: 0.3 }));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ color: 0x5b4127, opacity: 0.22 }));
 ground.material.toneMapped = false;
 ground.rotation.x = -Math.PI / 2; ground.position.y = FLOOR_Y; ground.receiveShadow = true;
 const blobTex = (() => {
@@ -676,6 +682,7 @@ function attachPiece(L, it, gltf) {
   gltf.scene.traverse((o) => { if (o.isSkinnedMesh) src.push(o); });
   if (!src.length) throw new Error('no skinned mesh in the file');
   const added = [], binds = [];
+  let mask = null;
   for (const m of src) {
     const bones = m.skeleton.bones.map((b) => adoptBone(L, b, added));
     const lost = m.skeleton.bones.filter((b, i) => !bones[i]).map((b) => b.name);
@@ -692,17 +699,27 @@ function attachPiece(L, it, gltf) {
       for (const v of Object.values(mat)) if (v && v.isTexture) limitTexture(v);
       patchMaterial(mat, L.U, null);
     }
+    if (it.slot === 'bottom' || it.slot === 'outer') prepareMask([m]);
+    if (it.tuckPush) preparePush([m], it.tuckPush);
+    if (it.tuckOver || it.keepOver) prepareOver([m], it.tuckOver || []);
     L.model.add(m); L.meshes.push(m);
     m.updateMatrixWorld(true);
     box.union(geoBox(m));                                                // the bind (rest) pose: steady framing for the tab
   });
   if (spring) spring.reset(90);
-  return { key: it.key, item: it, meshes: src, spring, box, added };
+  if (it.slot === 'top') mask = prepareCover(src);                       // the inner layer: what a jacket covers is not drawn
+  if (it.slot === 'top') markInner(src);
+  if (it.slot === 'bottom') markBottom(src, it);
+  const above = (it.slot === 'top' || it.slot === 'outer') && (it.overBottom || it.overBottomFor) ? prepareAbove(src, it.overBottom || 0) : null;
+  const front = it.slot === 'outer' ? prepareFront(src) : null;
+  return { key: it.key, item: it, meshes: src, spring, box, added, mask, front, above };
 }
 function takeOff(L, p) {
+  for (const c of Object.values(p.covers || {})) c.tex.dispose();
   for (const m of p.meshes) {
     m.removeFromParent(); const i = L.meshes.indexOf(m); if (i >= 0) L.meshes.splice(i, 1);
     disposeObject(m); m.skeleton.dispose();                              // the skeleton's bone texture too
+    if (m.customDepthMaterial) m.customDepthMaterial.dispose();
   }
   for (const b of p.added.reverse()) b.removeFromParent();
   if (L.worn[p.item.slot] === p) delete L.worn[p.item.slot];
@@ -721,6 +738,21 @@ function outfitChanged(L) {
     }
   }
   hideZones(L, new Set(Object.values(L.worn).flatMap((p) => p.item.hide || [])));
+  // layers (tuck.js): the inner top is not drawn where the outer top covers it, and the bottom is not drawn above the
+  // hem of the layers over it (the lowest covering one decides); nothing worn above, nothing clipped
+  const { top, outer, bottom } = L.worn, body = L.skin && L.skin.mesh;
+  if (top) { tuckInner(top, outer || null, body); setOver(top, !outer); }
+  if (outer) for (const copy of outer.front) copy.visible = !!top;        // the outer wins where the inner comes through
+  // a tight top reads over the bottom; a top or jacket with "overBottomFor" ({ bottom key: m }) does so only over those bottoms
+  // (a high raw waistband and its bow); "overBottomBare": a jacket only while no inner top is worn
+  for (const p of [top, outer]) if (p && p.above) {
+    const by = !bottom ? null : p.item.overBottomFor && p.item.overBottomFor[bottom.key] !== undefined ? p.item.overBottomFor[bottom.key] : p.item.overBottom;
+    const on = by !== undefined && by !== null && !(p.item.overBottomBare && top);
+    for (const copy of p.above) { copy.visible = on; if (on) copy.userData.above.value = by; }
+  }
+  if (outer) tuckCrop(outer, !!top);                                     // a real inner top replaces the jacket's own crop
+  if (bottom) liftKept(bottom, bottom.item.keepOver && top && !outer && top.item.tuckOver ? Math.max(...top.item.tuckOver.map((z) => z.by)) + 0.006 : 0);
+  if (bottom) tuckBottom(bottom, [top, outer].filter((p) => p && p.item.tuck !== false).map((p) => p.hem || (p.hem = hemOf(p.meshes, body, p.item))), [top, outer].flatMap((p) => (p && p.item.tuckSpare) || []));
   for (const [t, has] of Object.entries(TAB_SLOTS)) {
     const box = new THREE.Box3();
     for (const p of Object.values(L.worn)) if (has(p.item.slot)) box.union(p.box);
@@ -789,6 +821,13 @@ async function wear(L, key) {
   renderGrid();
 }
 function takeOffSlot(L, slot) {
+  // she is never left without a top: the inner top only comes off under a jacket (the jacket's own crop returns), and a
+  // jacket with no inner top chosen gives way to the top worn before it (else the default) before it goes
+  if (slot === 'top' && L.worn.top && !L.worn.outer) return;
+  if (slot === 'outer' && L.worn.outer && !L.worn.top) {
+    const d = L.beforeJacket && itemOf(L.beforeJacket) ? L.beforeJacket : catalog && catalog.default && catalog.default.top;
+    if (d) { wear(L, d).then(() => { if (L.worn.top) takeOffSlot(L, 'outer'); }); return; }
+  }
   delete L.loading[slot];
   if (L.worn[slot]) takeOff(L, L.worn[slot]);
   outfitChanged(L); syncOutfitUrl(L); renderGrid();
@@ -797,9 +836,10 @@ function takeOffSlot(L, slot) {
 function syncOutfitUrl(L) {
   if (!catalog) return;
   const u = new URL(location.href), d = catalog.default || {};
-  for (const s of ['top', 'bottom', 'shoes', 'head']) {
+  for (const s of ['top', 'outer', 'bottom', 'shoes', 'head']) {
     const w = L.worn[s] && L.worn[s].key;
-    if (w && w !== d[s]) u.searchParams.set(s, w); else u.searchParams.delete(s);
+    // under a jacket the default top is written too: without ?top= the jacket's own crop is worn
+    if (w && (w !== d[s] || (s === 'top' && L.worn.outer))) u.searchParams.set(s, w); else u.searchParams.delete(s);
   }
   const acc = Object.values(L.worn).filter((p) => p.item.slot.startsWith('acc:')).map((p) => p.key);
   if (acc.length) u.searchParams.set('acc', acc.join(',')); else u.searchParams.delete('acc');
@@ -808,7 +848,11 @@ function syncOutfitUrl(L) {
 // the look to start with: the catalog default, then the address (?top= &bottom= &shoes= &head= &acc=a,b)
 function startLook() {
   const d = { ...(catalog.default || {}) };
-  for (const s of ['top', 'bottom', 'shoes', 'head']) if (Q.get(s) && itemOf(Q.get(s))) d[s] = Q.get(s);
+  // the piece goes to its own slot, so an old address with a jacket as ?top= still dresses it over the default top
+  const picked = new Set();
+  for (const s of ['top', 'outer', 'bottom', 'shoes', 'head']) { const it = Q.get(s) && itemOf(Q.get(s)); if (it) { d[it.slot] = it.key; picked.add(it.slot); } }
+  // a jacket with no inner chosen, or with one that cannot go under it, wears its own
+  if (picked.has('outer') && (!picked.has('top') || !itemOf(d.top).underOuter)) delete d.top;
   const keys = Object.values(d);
   for (const k of (Q.get('acc') || '').split(',')) if (k && itemOf(k)) keys.push(k);
   return keys;
@@ -1000,6 +1044,7 @@ if (catalog) for (const t of OPTIONAL_TABS) {                           // Head 
 }
 $('tabs').classList.toggle('many', TABS.length > 5);
 let pending = null;
+let topLayer = 'top';                                                    // which layer the Tops tab lists: 'top' or 'outer'
 let wantHair = HAIRS.some((h) => h.id === Q.get('hair')) && Q.get('hair') !== 'bun' ? Q.get('hair') : null;   // applied once that file is in
 function pickHair(id) {
   const L = loaded[current];
@@ -1015,7 +1060,23 @@ function pickPiece(key) {
   if (!L || !it) return;
   const optional = !['top', 'bottom', 'shoes'].includes(it.slot);
   if (optional && L.worn[it.slot] && L.worn[it.slot].key === key) { takeOffSlot(L, it.slot); armAutoWhole(); }   // tap again = take it off
-  else { idleArmed = false; clearTimeout(idleTimer); wear(L, key).then(armAutoWhole); }   // count from when the piece is on
+  else {
+    idleArmed = false; clearTimeout(idleTimer);
+    // a jacket goes over the top she is wearing. Only over the default top it takes that off, once the jacket is really
+    // on, and shows its own crop. The top worn before the jacket is remembered for when the jacket comes off.
+    const before = it.slot === 'outer' && !L.worn.outer ? L.worn.top : null;
+    if (before) L.beforeJacket = before.key;
+    // (the same for a top that cannot be worn under a jacket: catalog entry "underOuter" marks those that can)
+    const under = before && ((catalog.default && before.key === catalog.default.top) || !before.item.underOuter) ? before : null;
+    // a top that cannot go under the jacket she is wearing (or putting on) takes the jacket off, once the top is on
+    const alone = it.slot === 'top' && !it.underOuter;
+    if (alone) delete L.loading.outer;
+    wear(L, key).then(() => {
+      if (under && L.worn.outer && L.worn.top === under && !L.loading.top) takeOffSlot(L, 'top');
+      if (alone && L.worn.outer && L.worn.top && L.worn.top.key === key) takeOffSlot(L, 'outer');
+      armAutoWhole();                                                      // count from when the piece is on
+    });
+  }
 }
 // after putting a piece on: 3 s with no touch -> zoom out to the whole body by itself
 let idleTimer = 0, idleArmed = false;
@@ -1039,6 +1100,19 @@ function card({ img, selected, caption, busy, onPick, label, none }) {
   if (caption) { const s = document.createElement('span'); s.className = 'cap'; s.textContent = caption; b.appendChild(s); }
   if (onPick) b.onclick = onPick;
   return b;
+}
+// the Tops tab has two layers when the catalog has outer pieces: a small switch above the cards
+function layerRow() {
+  const row = document.createElement('div');
+  row.className = 'layers'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Layer');
+  for (const [slot, label] of [['top', 'Tops'], ['outer', 'Outer']]) {
+    const b = document.createElement('button');
+    b.className = topLayer === slot ? 'sel' : ''; b.textContent = label;
+    b.setAttribute('aria-pressed', topLayer === slot ? 'true' : 'false');
+    b.onclick = () => { topLayer = slot; grid.scrollTop = 0; renderGrid(); };
+    row.appendChild(b);
+  }
+  return row;
 }
 // a row of colour dots on the Hair tab (hair colour, eye colour)
 function swatchRow(kind) {
@@ -1076,9 +1150,18 @@ function renderGrid() {
         busy: !thumbs.hair[h.id], onPick: () => pickHair(h.id) }));
     }
   } else if (catalog) {
-    const L = loaded[current], has = TAB_SLOTS[tab];
+    const L = loaded[current];
+    let has = TAB_SLOTS[tab], optional = OPTIONAL_TABS.includes(tab);
+    if (tab === 'tops' && catalog.items.some((i) => i.slot === 'outer')) {
+      grid.appendChild(layerRow());
+      has = (s) => s === topLayer; optional = topLayer === 'outer';
+    }
     const worn = L ? Object.values(L.worn).filter((p) => has(p.item.slot)) : [];
-    if (OPTIONAL_TABS.includes(tab)) {
+    if (tab === 'tops' && topLayer === 'top' && L && L.worn.outer) {      // first choice under a jacket: its own crop
+      grid.appendChild(card({ none: 'Jacket’s own', selected: !L.worn.top && !L.loading.top, label: 'The jacket’s own inner top',
+        onPick: () => takeOffSlot(L, 'top') }));
+    }
+    if (optional) {
       grid.appendChild(card({ none: 'None', selected: L && !worn.length, label: 'None',
         onPick: () => { if (L) for (const s of new Set([...worn.map((p) => p.item.slot), ...Object.keys(L.loading).filter(has)])) takeOffSlot(L, s); } }));
     }
@@ -1196,7 +1279,9 @@ renderer.setAnimationLoop((now) => {
 
 // test hook: inspect the models, measure draw cost, put pieces on / off from the console
 if (Q.has('debug')) window.__podm = { THREE, scene, loaded, renderer, camera, wear: (k) => wear(loaded[current], k), takeOff: (s) => takeOffSlot(loaded[current], s),
-  color: (kind, id) => pickColor(kind, id) };
+  tuck: (on) => { tuckOn.value = on ? 1 : 0; },
+  pick: (key) => pickPiece(key),                                        // the same as tapping the card
+  color: (kind, id) => pickColor(kind, id), hair: (id) => pickHair(id) };
 await loadHairs(loaded[current]);                                      // hairstyles of the shown character, in the background
 for (const k of ORDER) {
   if (loaded[k]) continue;
