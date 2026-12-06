@@ -64,7 +64,7 @@ info.hairs = ['bun']; info.hairMissing = [];
 // hair file. One piece per slot (top, bottom, shoes, head, acc:neck|hands|wrists|back|waist). The body is one mesh split
 // into skin zones (materials Skin_<zone>); a zone that a worn piece covers in every frame is hidden, so no skin pokes through.
 // Without the catalog (an older model with the outfit inside) the page works as before.
-const OUTFITS_URL = 'assets/outfits.json?v=2c3a8363be';
+const OUTFITS_URL = 'assets/outfits.json?v=90320f490f';
 const TAB_SLOTS = { tops: (s) => s === 'top' || s === 'outer', bottoms: (s) => s === 'bottom', shoes: (s) => s === 'shoes', head: (s) => s === 'head', acc: (s) => s.startsWith('acc:') };
 const OPTIONAL_TABS = ['head', 'acc'];                                   // these can be empty ("None")
 let catalog = null;
@@ -992,7 +992,8 @@ function snapshot(L, { only, box, az, pol, pad }) {
   hide(ground); hide(blob);
   const wasVisible = L.model.visible;
   L.model.visible = true;
-  if (only) { for (const o of L.meshes) hide(o); only.visible = true; }
+  // only: that one piece on its own (every other mesh of the character hidden, worn pieces included)
+  if (only) { L.model.traverse((o) => { if (o.isMesh && o !== only) hide(o); }); only.visible = true; }
   L.pose(0); L.syncBlink();
   const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
   const d = (Math.max(s.y, s.x, s.z * 0.7) * pad) / (2 * Math.tan(rad(thumbCam.fov / 2)));
@@ -1013,9 +1014,7 @@ function snapshot(L, { only, box, az, pol, pad }) {
   return thumbCanvas.toDataURL('image/png');
 }
 function queueThumbs(L, withOutfit) {
-  const head = L.headBox.clone();
-  head.min.y -= 0.17; head.max.y += 0.02;                               // head and shoulders
-  jobs.push(() => { thumbs.body[L.k] = snapshot(L, { box: head, az: rad(24), pol: rad(84), pad: 1.02 }); });
+  thumbs.body[L.k] = FEMALE_ICON;                                       // body type card: the female symbol
   if (!withOutfit) return;
   queueHairThumb(L, 'bun');
   for (const slot of ['tops', 'bottoms', 'shoes']) {
@@ -1023,17 +1022,23 @@ function queueThumbs(L, withOutfit) {
     if (p) jobs.push(() => { thumbs[slot] = snapshot(L, { only: p.mesh, box: p.box, az: rad(24), pol: rad({ shoes: 62, bottoms: 88 }[slot] || 80), pad: 1.3 }); });
   }
 }
-// a hairstyle card: head and shoulders turned well to the side, so the face and the back of the style (bun, ponytail) both show
+// a hairstyle card: the 3D hair piece on its own, turned well to the side so the front and the back of the style both show
 function queueHairThumb(L, id) {
   jobs.push(() => {
+    const hairMesh = id === 'bun' ? L.hair : L.hairs[id];
+    if (!hairMesh) return;
     const box = L.headBox.clone();
-    box.min.y -= 0.2; box.max.y += 0.03;
+    box.min.y -= 0.2; box.max.y += 0.09;
     const keep = L.hairSel;
     setHair(L, id);
-    thumbs.hair[id] = snapshot(L, { box, az: rad(55), pol: rad(84), pad: 1.0 });
+    thumbs.hair[id] = snapshot(L, { only: hairMesh, box, az: rad(55), pol: rad(84), pad: 1.22 });
     setHair(L, keep);
   });
 }
+// the Body type card: a female symbol (♀) in the app's dark ink on the card background
+const FEMALE_ICON = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -8 140 140"><g fill="none" stroke="#121212" stroke-width="7" stroke-linecap="round">'
+  + '<circle cx="50" cy="38" r="20"/><path d="M50 58v26M38 73h24"/></g></svg>')}`;
 
 // ---------- sheet: tabs, cards, Next ----------
 const TABS = ['body', 'hair', 'tops', 'bottoms', 'shoes'];
