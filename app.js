@@ -64,7 +64,7 @@ info.hairs = ['bun']; info.hairMissing = [];
 // hair file. One piece per slot (top, bottom, shoes, head, acc:neck|hands|wrists|back|waist). The body is one mesh split
 // into skin zones (materials Skin_<zone>); a zone that a worn piece covers in every frame is hidden, so no skin pokes through.
 // Without the catalog (an older model with the outfit inside) the page works as before.
-const OUTFITS_URL = 'assets/outfits.json?v=90320f490f';
+const OUTFITS_URL = 'assets/outfits.json?v=70f1c51203';
 const TAB_SLOTS = { tops: (s) => s === 'top' || s === 'outer', bottoms: (s) => s === 'bottom', shoes: (s) => s === 'shoes', head: (s) => s === 'head', acc: (s) => s.startsWith('acc:') };
 const OPTIONAL_TABS = ['head', 'acc'];                                   // these can be empty ("None")
 let catalog = null;
