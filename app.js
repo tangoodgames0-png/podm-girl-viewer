@@ -33,7 +33,7 @@ if (SHOT) document.body.classList.add('shot');
 // While ready is false (or the file is missing) the boy's card is shown dimmed as "Coming soon" and nothing is loaded.
 // His body only loads when his card is tapped. Test hooks while his files are not there: ?boyglb=<body glb> ?boycat=<catalog>.
 const BOY_CAT_URL = Q.get('boycat') || 'assets/outfits_male.json?v=87ec26fac2';
-const BOY_COLOR_LISTS = ['assets/colors_male.json?v=2851e3bc6d'];                // (named here for the site build)
+const BOY_COLOR_LISTS = ['assets/colors_male.json?v=64078b0428'];                // (named here for the site build)
 let boyCat = null;
 try { const r = await fetch(BOY_CAT_URL); if (r.ok) boyCat = await r.json(); } catch (err) { /* no boy catalog: his card stays "Coming soon" */ }
 const BODY = (boyCat && boyCat.body) || {};
@@ -116,7 +116,7 @@ info.outfit = []; info.outfitErrors = [];
 //     'hair_bob.glb': {...} } }], eye: [{ id, name, default?, swatch: {mid, rim}, maps: { 'podm_v1.glb': { PODM_Eye: ... } } }] }
 // A colour swaps the colour picture of the named materials ('Skin_*' = every material starting with Skin_: the brows are on
 // the skin picture). The default colour is the model's own picture. ?hairColor=<id>&eyeColor=<id> picks them from the address.
-const COLORS_URL = 'assets/colors.json?v=f16c9ba301';
+const COLORS_URL = 'assets/colors.json?v=ae5f56d31a';
 let colorList = null;
 let look = { hair: null, eye: null };                                    // the chosen colours of the character on stage
 const colorLoading = { hair: false, eye: false };
