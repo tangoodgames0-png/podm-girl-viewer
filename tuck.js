@@ -849,7 +849,24 @@ function keepHands(body) {
     s.fragmentShader = 'varying float vHand;\n' + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if (vHand < 0.5) discard;');
   };
   material.customProgramCacheKey = () => 'podm-hands';
-  const keep = new THREE.SkinnedMesh(g, material);
+  // Only the triangles that touch a hand-weighted vertex can show a pixel with vHand >= 0.5 (the value is interpolated between the three
+  // corners, so a triangle whose corners are all below 0.5 never reaches 0.5): the second drawing uses its own index with only those
+  // triangles (the same vertex buffers; 40% of the skin for the girl, 30% for the boy). hideZones() calls keep.userData.refresh() when the
+  // body's own index changes, so what an outfit hides is still left out. The picture is the same as drawing all of it.
+  const kg = new THREE.BufferGeometry();
+  for (const k of Object.keys(g.attributes)) kg.setAttribute(k, g.attributes[k]);
+  kg.setIndex(new THREE.BufferAttribute(new g.index.array.constructor(g.index.array.length), 1));
+  const refresh = () => {
+    const src = g.index.array, out = kg.index.array, n = Math.min(src.length, (g.drawRange.start || 0) + (isFinite(g.drawRange.count) ? g.drawRange.count : src.length));
+    let m = 0;
+    for (let i = g.drawRange.start || 0; i < n; i += 3) {
+      const a = src[i], b = src[i + 1], c = src[i + 2];
+      if (share[a] >= 0.5 || share[b] >= 0.5 || share[c] >= 0.5) { out[m++] = a; out[m++] = b; out[m++] = c; }
+    }
+    kg.index.needsUpdate = true; kg.setDrawRange(0, m);
+  };
+  const keep = new THREE.SkinnedMesh(kg, material);
+  keep.userData.refresh = refresh; refresh();
   keep.name = 'PODM_Hand_Keep';
   keep.bind(body.skeleton, body.bindMatrix);
   keep.renderOrder = 2.7;                                               // after the marks, before the outer's second drawing

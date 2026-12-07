@@ -64,6 +64,7 @@
   .card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block;
     -webkit-user-drag: none; user-select: none; }
   .card.sel { box-shadow: inset 0 0 0 3.5px var(--gold); background: #f8efe1; }
+  .card.sel img { box-sizing: border-box; border: 3.5px solid var(--gold); }   /* the ring also over a card picture with its own (white) background */
   .card.sel::after { content: ""; position: absolute; top: -9px; right: -9px; width: 28px; height: 28px; border-radius: 50%; box-shadow: 0 0 0 3px #fff;
     background: var(--gold) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 12.5l4.2 4.2L18.5 8'/%3E%3C/svg%3E") center / 16px no-repeat; }
   .card .cap { position: absolute; left: 9px; bottom: 9px; padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, .86);
@@ -113,6 +114,33 @@
  }
 }
 </script>
+<script data-perf-hints>
+(function () {
+  var q = new URLSearchParams(location.search), boy = q.get('body') === 'boy', ls = null; try { ls = localStorage.getItem('podm_room'); } catch (e) {}
+  var wantRoom = q.get('scene') === null ? ls === '1' : q.get('scene') === 'dressing_room_v1';
+  var put = function (u, as, low, done) {
+    var l = document.createElement('link'); l.rel = 'preload'; l.as = as; if (as === 'fetch') l.crossOrigin = 'anonymous'; if (low) l.fetchPriority = 'low';
+    if (done) { l.onload = l.onerror = done; } l.href = u; document.head.appendChild(l); };
+  var common = ["assets/outfits.json?v=a992e7c7bf","assets/outfits_male.json?v=07e547a181"], small = boy ? ["assets/scene_podm_boy_v1.json?v=4b1f3e8b03","assets/colors_male.json"] : ["assets/colors.json?v=10314d3995","assets/scene_podm_v1.json?v=edd3bc4981"], body = boy ? "assets/podm_boy_v1.glb?v=6ccdf8ca39" : "assets/podm_v1.glb?v=6069e36c79",
+      pieces = boy ? ["assets/outfit_classic-navy-male-top.glb?v=08cb6bd4a7","assets/outfit_core-black-male-pants.glb?v=4d6a63a0c0","assets/outfit_starter-white-male-shoes.glb?v=10772898c3","assets/hair_boy_crop.glb?v=7a145f1ffa"] : ["assets/outfit_podm-basic-top.glb?v=a63addcc34","assets/outfit_podm-basic-pants.glb?v=8589fa010d","assets/outfit_podm-basic-shoes.glb?v=b4814c512b"], imgs = boy ? ["assets/color_hair_dark-chocolate_tripo_boy_crop.jpg?v=e53f076bd0"] : [], late = boy ? [] : ["assets/hair_bun_HatOn.glb?v=120485c3cc"], room = "assets/scene_dressing_room_v1.glb?v=6e45aee36b";
+  // in order: catalogs and the body first (the first picture waits for the body), then its default pieces while the body is decoded, then the room and the other pieces
+  common.concat(small).forEach(function (u) { put(u, 'fetch'); });
+  put(body, 'fetch', false, function () {
+    var left = pieces.length + imgs.length, then = function () { if (--left > 0) return; if (room && wantRoom) put(room, 'fetch', true); late.forEach(function (u) { put(u, 'fetch', true); }); };
+    pieces.forEach(function (u) { put(u, 'fetch', false, then); }); imgs.forEach(function (u) { var i = new Image(); i.onload = i.onerror = then; i.src = u; });
+    if (!left) then();
+  });
+})();
+</script>
+<link rel="modulepreload" href="./vendor/BufferGeometryUtils.js">
+<link rel="modulepreload" href="./vendor/DRACOLoader.js">
+<link rel="modulepreload" href="./vendor/GLTFLoader.js">
+<link rel="modulepreload" href="./vendor/RectAreaLightTexturesLib.js">
+<link rel="modulepreload" href="./vendor/RectAreaLightUniformsLib.js">
+<link rel="modulepreload" href="./vendor/SkeletonUtils.js">
+<link rel="modulepreload" href="./vendor/three.core.js">
+<link rel="modulepreload" href="./vendor/three.module.js">
+<link rel="modulepreload" href="./tuck.js?v=65924854f8">
 </head>
 <body>
 <div id="app">
@@ -127,6 +155,9 @@
   <div class="top">
     <span class="pill glass" id="pill">PODM Girl</span>
     <span class="btns">
+    <button class="round glass" id="room" aria-pressed="false" aria-label="Dressing room background" title="Dressing room background (on/off)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V9l8-6 8 6v12"/><path d="M9 21v-6a3 3 0 0 1 6 0v6"/></svg>
+    </button>
     <button class="round glass" id="whole" aria-pressed="false" aria-label="Zoom out to the whole body" title="Zoom out to the whole body">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20M8 10.5h5"/></svg>
     </button>
@@ -174,6 +205,6 @@
     <button id="next">Next</button>
   </section>
 </div>
-<script type="module" src="./app.js?v=c919f3cde3"></script>
+<script type="module" src="./app.js?v=7894004445"></script>
 </body>
 </html>

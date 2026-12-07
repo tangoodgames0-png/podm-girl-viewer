@@ -295,13 +295,12 @@
   0.7966320514678955
  ],
  "floor_z": 0.03281034901738167,
- "glb_bytes": 1810592,
+ "glb_bytes": 1857316,
  "source": {
-  "blend": "C:\\Users\\TAN\\OpenBot\\Shared\\PODM_Boy_v1\\anim\\PODM_Boy_v1_rig_idle_20261206.blend",
-  "blend_sha12": "A60D2134CB48",
-  "glb_sha12": "60464A706E4C",
+  "blend_sha12": "F7B857BCE9BE",
+  "glb_sha12": "6CCDF8CA39C6",
   "action": "Animation",
-  "made": "2026-12-06T07:28:32.345Z",
+  "made": "2026-12-07T05:23:08.928Z",
   "by": "PODM Boy Web, tools/web_export/build_boy_web.mjs",
   "stage_from": "scene_podm_v1.json (girl stage: lights, camera, target, floor)"
  }

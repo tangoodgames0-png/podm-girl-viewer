@@ -10,7 +10,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { hemOf, prepareCover, prepareMask, preparePush, tuckBottom, tuckCrop, tuckInner, tuckOn, prepareFront, markInner, prepareOver, liftKept, setOver, markBottom, prepareAbove, tuckShoes, prepareShoe, followShoes, installShoeDepth, shoeDepthStats, SHOE } from './tuck.js?v=7ab31e3c11';
+import { hemOf, prepareCover, prepareMask, preparePush, tuckBottom, tuckCrop, tuckInner, tuckOn, prepareFront, markInner, prepareOver, liftKept, setOver, markBottom, prepareAbove, tuckShoes, prepareShoe, followShoes, installShoeDepth, shoeDepthStats, SHOE } from './tuck.js?v=65924854f8';
 
 const Q = new URLSearchParams(location.search);
 const SHOT = Q.has('shot');
@@ -32,15 +32,15 @@ if (SHOT) document.body.classList.add('shot');
 //   assets/outfits_male.json: { body: { glb, scene?, ready }, colors?: <colours list url>, default: {...}, items: [...] }
 // While ready is false (or the file is missing) the boy's card is shown dimmed as "Coming soon" and nothing is loaded.
 // His body only loads when his card is tapped. Test hooks while his files are not there: ?boyglb=<body glb> ?boycat=<catalog>.
-const BOY_CAT_URL = Q.get('boycat') || 'assets/outfits_male.json?v=e48debeaff';
-const BOY_COLOR_LISTS = ['assets/colors_male.json?v=5cec45fa99'];                // (named here for the site build)
+const BOY_CAT_URL = Q.get('boycat') || 'assets/outfits_male.json?v=07e547a181';
+const BOY_COLOR_LISTS = ['assets/colors_male.json?v=9cba2b6874'];                // (named here for the site build)
 let boyCat = null;
 try { const r = await fetch(BOY_CAT_URL); if (r.ok) boyCat = await r.json(); } catch (err) { /* no boy catalog: his card stays "Coming soon" */ }
 const BODY = (boyCat && boyCat.body) || {};
 const VERS = {
   1: { glb: 'assets/podm_v1.glb?v=6069e36c79', scene: 'assets/scene_podm_v1.json?v=edd3bc4981', look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75,
     gender: 'girl', title: 'PODM Girl', short: 'Girl', ready: true },
-  boy: { glb: Q.get('boyglb') || BODY.glb || 'assets/podm_boy_v1.glb?v=7e978fea8b', scene: BODY.scene || null, look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75,
+  boy: { glb: Q.get('boyglb') || BODY.glb || 'assets/podm_boy_v1.glb?v=6ccdf8ca39', scene: BODY.scene || null, look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75,
     gender: 'boy', title: 'PODM Boy', short: 'Boy', ready: !!Q.get('boyglb') || !!BODY.ready, lazy: true },
 };
 const CARDS = Object.keys(VERS);                                         // the Body type cards
@@ -102,7 +102,7 @@ info.hairs = ['bun']; info.hairMissing = [];
 // hair file. One piece per slot (top, bottom, shoes, head, acc:neck|hands|wrists|back|waist). The body is one mesh split
 // into skin zones (materials Skin_<zone>); a zone that a worn piece covers in every frame is hidden, so no skin pokes through.
 // Without the catalog (an older model with the outfit inside) the page works as before.
-const OUTFITS_URL = Q.get('girlcat') || 'assets/outfits.json?v=85545df44b';
+const OUTFITS_URL = Q.get('girlcat') || 'assets/outfits.json?v=a992e7c7bf';
 const TAB_SLOTS = { tops: (s) => s === 'top' || s === 'outer', bottoms: (s) => s === 'bottom', shoes: (s) => s === 'shoes', head: (s) => s === 'head', acc: (s) => s.startsWith('acc:') };
 const OPTIONAL_TABS = ['head', 'acc', 'shoes'];                                   // these can be empty ("None")
 let catalog = null;
@@ -168,7 +168,7 @@ const scene = new THREE.Scene();
 
 // phones cannot hold ten 4K textures: larger pictures are scaled down there (?tex=4096 to force)
 const SMALL = window.matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 700;
-const MAX_TEX = Number(Q.get('tex')) || (SMALL ? 2048 : 4096);
+const MAX_TEX = Number(Q.get('tex')) || (SMALL ? 1024 : 4096);   // 7 Dec perf: 1024 on phones (same look at phone size, measured: mean difference <= 0.23 of 255, 0% of pixels over 16); ?tex=2048 for the old cap
 const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 function limitTexture(tex) {
   const img = tex.image;
@@ -404,18 +404,28 @@ const blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
 blob.rotation.x = -Math.PI / 2; blob.position.set(0, FLOOR_Y + 0.002, 0.02); blob.scale.set(0.74, 0.42, 1); blob.renderOrder = 1;
 scene.add(ground, blob);
 
-// ---------- optional local backdrop (PODM Scene): ?scene=dressing_room_v1 loads assets/scene_<id>.glb behind the character; without it nothing changes ----------
+// ---------- optional backdrop (PODM Scene): the dressing room, OFF by default (user order 7 Dec: "remove the backdrop, keep it as an option") ----------
+// A round button at the top right turns it on/off; the choice is kept in localStorage ('podm_room') and in the address (?scene=dressing_room_v1; ?scene=none or no ?scene = off).
+// The file is only downloaded when the room is on (first tap, or a saved choice / ?scene= at start).
 // glb origin = rug top = the character's floor (placed 2 mm under the floor shadow plane); unlit baked colours (toneMapped off); it turns with the camera (group.rotation.y = view.az)
 const SCENE_DIM = Math.min(1.2, Math.max(0.3, Number(Q.get('scenedim') ?? 1)));
-const SCENE_FILES = { dressing_room_v1: 'assets/scene_dressing_room_v1.glb?v=6e45aee36b' };             // backdrops: the dressing room is the default (QC 5 PASS with LOOK, 7 Dec); ?scene=none turns it off
-const SCENE_ID = Q.get('scene') === null ? 'dressing_room_v1' : Object.hasOwn(SCENE_FILES, Q.get('scene')) ? Q.get('scene') : '';
-let backdrop = null;
-if (SCENE_ID) {
+const SCENE_FILES = { dressing_room_v1: 'assets/scene_dressing_room_v1.glb?v=6e45aee36b' };   // the backdrops the app knows
+const ROOM_ID = 'dressing_room_v1';
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch (err) { return null; } };
+const SCENE_PARAM = Q.get('scene');
+const SCENE_ID = SCENE_PARAM !== null && Object.hasOwn(SCENE_FILES, SCENE_PARAM) ? SCENE_PARAM : ROOM_ID;   // which backdrop to load
+let roomOn = SCENE_PARAM !== null ? Object.hasOwn(SCENE_FILES, SCENE_PARAM) : lsGet('podm_room') === '1';  // the address wins over the saved choice
+let backdrop = null, backdropP = null;
+// Loads in the background (not awaited): the character never waits for the room. With ?shot (pictures for QC) it is awaited, so the first picture has the room.
+function loadBackdrop() { return backdropP ||= loadBackdropNow(); }
+async function loadBackdropNow() {
   try {
-    const g = await new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('./vendor/draco/')).loadAsync('./' + SCENE_FILES[SCENE_ID]);
-    g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = false; for (const m of [].concat(o.material)) { m.toneMapped = false; m.fog = false; if (m.color) m.color.setScalar(SCENE_DIM); } } });   // SCENE_DIM: the room a touch darker so the character, whose light is untouched, keeps its separation (?scenedim=1 = as baked)
+    const f = SCENE_FILES[SCENE_ID];
+    const g = await gltfLoader.loadAsync(f.includes('?') ? f : f + '?v=' + Date.now());
+    g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = false; for (const m of [].concat(o.material)) { m.toneMapped = false; m.fog = false; if (m.color) m.color.setScalar(SCENE_DIM); } } });   // SCENE_DIM: the room a touch darker so the character, whose light is untouched, keeps its separation (?scenedim=)
     backdrop = new THREE.Group(); backdrop.add(g.scene); backdrop.position.y = FLOOR_Y - 0.002; backdrop.name = 'backdrop_' + SCENE_ID; scene.add(backdrop);
-  } catch (err) { info.errors.push(`scene ${SCENE_ID}: ${(err && err.message) || err}`); }
+    backdrop.visible = roomOn;
+  } catch (err) { backdropP = null; info.errors.push(`scene ${SCENE_ID}: ${(err && err.message) || err}`); }
 }
 
 // ---------- models ----------
@@ -474,9 +484,28 @@ function splitOutfit(mesh, height) {
 
 // same loader setup as main.js: plain and Draco-compressed GLBs both load (the decoder ships with three in node_modules)
 const gltfLoader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('./vendor/draco/'));
-async function loadVersion(k, onProgress) {
+if (roomOn && SHOT) await loadBackdrop();                              // pictures for QC: the room is there from the first frame; in the app it comes after the first picture (see the render loop)
+// Background files (the other hairstyles, the other body) load with low network priority (the tap on a card, the pieces and the character come first)
+// and only after the first picture, so they never slow down the start. With ?shot nothing is held back (pictures for QC).
+let readyResolve; const readyP = new Promise((r) => { readyResolve = r; });
+let bgGate = null;                                                       // one wait for everything in the background: ready + a short pause + an idle moment
+function bgReady(ms) {
+  if (SHOT) return Promise.resolve();
+  return bgGate ||= (async () => {
+    await readyP;
+    await new Promise((r) => setTimeout(r, ms));
+    if (window.requestIdleCallback) await new Promise((r) => window.requestIdleCallback(r, { timeout: 2000 }));
+  })();
+}
+async function loadGlb(url, onProgress, low) {
+  if (!low) return gltfLoader.loadAsync(url, onProgress);
+  const r = await fetch(url, { priority: 'low' });
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  return gltfLoader.parseAsync(await r.arrayBuffer(), url.slice(0, url.lastIndexOf('/') + 1));
+}
+async function loadVersion(k, onProgress, low) {
   const V = VERS[k], M = metas[k];
-  const gltf = await gltfLoader.loadAsync(V.glb, (e) => onProgress && onProgress(Math.min(1, e.loaded / (M.glb_bytes || e.total || Infinity))));
+  const gltf = await loadGlb(V.glb, (e) => onProgress && onProgress(Math.min(1, e.loaded / (M.glb_bytes || e.total || Infinity))), low);
   const model = gltf.scene;
   const U = { uLookC: { value: V.look.c }, uLookS: { value: V.look.s }, uAmb: { value: (M.ambient ? M.ambient.strength : 0) + AMB_ADD } };
   const blink = { L: { value: 0 }, R: { value: 0 } };
@@ -632,6 +661,7 @@ function hideZones(L, hide) {
   }
   mesh.geometry.setDrawRange(0, n);
   idx.needsUpdate = true;
+  const keep = mesh.userData.podmHands; if (keep && keep.userData.refresh) keep.userData.refresh();   // the hands' second drawing follows what is left of the skin
 }
 
 // ---------- hairstyles ----------
@@ -803,12 +833,14 @@ class SpringHair {
     }
   }
 }
-async function loadHairs(L, only = null) {
+async function loadHairs(L, only = null, bg = false) {
   const P = profOf(L);
   for (const h of P.hairs) {
     if (!h.glb || L.hairs[h.id] || (only && h.id !== only)) continue;
+    const late = bg && h.id !== L.hairSel;                              // the style on stage first; the others after the first picture, low priority
     try {
-      attachHair(L, h.id, await gltfLoader.loadAsync(h.glb), h.spring);
+      if (late) await bgReady(1500); else if (bg && !SHOT) await readyP;      // (the style on stage: right after the first picture, so its decoding does not delay the first frames)
+      attachHair(L, h.id, await loadGlb(h.glb, null, late), h.spring);
       P.hairsLoaded.push(h.id);
       if (P.colorList) await applyColor(L, 'hair');                     // in the chosen colour before its card picture is taken
       queueHairThumb(L, h.id);
@@ -1236,6 +1268,17 @@ function setZoom(z) {
   if (goal.zoom > 0) { setWhole(false); cancelAutoWhole(); }   // zooming in by hand wins over the automatic zoom-out
   faceBtn.setAttribute('aria-pressed', goal.zoom > 0.5 ? 'true' : 'false');
 }
+const roomBtn = $('room');
+function setRoom(on, save = true) {
+  roomOn = on; roomBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  if (on) loadBackdrop().then(() => { if (backdrop) backdrop.visible = roomOn; }); else if (backdrop) backdrop.visible = false;
+  if (!save) return;
+  try { localStorage.setItem('podm_room', on ? '1' : '0'); } catch (err) { /* private mode: the address still keeps it */ }
+  const u = new URL(location.href); if (on) u.searchParams.set('scene', SCENE_ID); else u.searchParams.delete('scene');
+  history.replaceState(null, '', u);
+}
+roomBtn.onclick = () => setRoom(!roomOn);
+roomBtn.setAttribute('aria-pressed', roomOn ? 'true' : 'false');
 faceBtn.onclick = () => { cancelAutoWhole(); setZoom(goal.zoom > 0.5 ? 0 : 1); };
 // zoom-out button: the whole body, whatever tab is open (a tab change or zooming in ends it)
 // the frame is measured on the posed model (wide pieces like tails or wings swing with the idle), kept on her centre line
@@ -1262,25 +1305,28 @@ function setWhole(on) {
   wholeBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
 }
 wholeBtn.onclick = () => { const on = !whole; setZoom(0); goal.tilt = 0; spin = 0; setWhole(on); };
-if (LOCK) faceBtn.parentElement.style.display = 'none';   // locked camera: no zoom buttons
+if (LOCK) { faceBtn.style.display = 'none'; wholeBtn.style.display = 'none'; }   // locked camera: no zoom buttons
 
 // ---------- pictures for the cards: rendered from the real models, so they follow every model update ----------
 const thumbs = { body: {}, hair: PROF[START].thumbHair, tops: null, bottoms: null, shoes: null };
 const thumbCam = new THREE.PerspectiveCamera(20, 1, 0.05, 40);
 const thumbCanvas = document.createElement('canvas');
 const jobs = [];
-function snapshot(L, { only, box, az, pol, pad }) {
+function snapshot(L, { only, box, az, pol, pad, white, centerOn }) {
   const S = Math.min(360, renderer.domElement.width, renderer.domElement.height), pr = renderer.getPixelRatio();
   const hidden = [];
   const hide = (o) => { if (o.visible) { hidden.push(o); o.visible = false; } };
   for (const o of Object.values(loaded)) if (o !== L) hide(o.model);
-  hide(ground); hide(blob);
+  hide(ground); hide(blob); if (backdrop) hide(backdrop);             // card pictures never show the room
+  const prevColor = renderer.getClearColor(new THREE.Color()), prevAlpha = renderer.getClearAlpha();
+  if (white) renderer.setClearColor(0xffffff, 1);                       // hairstyle cards: a pure white picture
   const wasVisible = L.model.visible;
   L.model.visible = true;
   // only: that one piece on its own (every other mesh of the character hidden, worn pieces included)
   if (only) { L.model.traverse((o) => { if (o.isMesh && o !== only) hide(o); }); only.visible = true; }
   L.pose(0); L.syncBlink();
-  const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+  L.model.updateMatrixWorld(true);
+  const c = (centerOn ? new THREE.Box3().setFromObject(centerOn) : box).getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());   // centerOn: the picture is centred on that piece, the size comes from box (the same on every card)
   const d = (Math.max(s.y, s.x, s.z * 0.7) * pad) / (2 * Math.tan(rad(thumbCam.fov / 2)));
   thumbCam.position.set(c.x + d * Math.sin(az) * Math.sin(pol), c.y + d * Math.cos(pol), c.z + d * Math.cos(az) * Math.sin(pol));
   thumbCam.lookAt(c);
@@ -1292,6 +1338,7 @@ function snapshot(L, { only, box, az, pol, pad }) {
   thumbCanvas.getContext('2d').drawImage(renderer.domElement, 0, renderer.domElement.height - S, S, S, 0, 0, S, S);
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, W, H);
+  renderer.setClearColor(prevColor, prevAlpha);
   if (only) only.visible = false;
   for (const o of hidden) o.visible = true;
   L.model.visible = wasVisible;
@@ -1307,7 +1354,7 @@ function queueThumbs(L, withOutfit) {
     if (p) jobs.push(() => { thumbs[slot] = snapshot(L, { only: p.mesh, box: p.box, az: rad(24), pol: rad({ shoes: 62, bottoms: 88 }[slot] || 80), pad: 1.3 }); });
   }
 }
-// a hairstyle card: the 3D hair piece on its own, turned well to the side so the front and the back of the style both show
+// a hairstyle card (user order 7 Dec): the hairstyle only on pure white, centred, 3/4 front, the same size on every card; it follows the chosen hair colour
 function queueHairThumb(L, id) {
   const store = profOf(L).thumbHair;                                     // this character's own hair pictures
   jobs.push(() => {
@@ -1317,7 +1364,7 @@ function queueHairThumb(L, id) {
     box.min.y -= 0.2; box.max.y += 0.09;
     const keep = L.hairSel;
     setHair(L, id);
-    store[id] = snapshot(L, { only: hairMesh, box, az: rad(55), pol: rad(84), pad: 1.22 });
+    store[id] = snapshot(L, { only: hairMesh, box, az: rad(35), pol: rad(84), pad: 1.22, white: true, centerOn: hairMesh });
     setHair(L, keep);
   });
 }
@@ -1544,8 +1591,14 @@ async function dress(L) {
   queueThumbs(L, true);
   L.dressed = true;
 }
+// Shader programs of a body that is not on stage are compiled in the background (KHR_parallel_shader_compile: the compile runs off the main
+// thread), so the Body type tap does not stall on ~17 program links. Hidden meshes are compiled too (compile walks all of the model).
+async function precompile(L) {
+  if (SHOT || !renderer.compileAsync) return;
+  try { await renderer.compileAsync(L.model, camera, scene); } catch (err) { /* only an optimisation */ }
+}
 const bodyLoads = {};                                                    // one load per body, whoever asks first
-const ensureLoaded = (k, onProgress) => loaded[k] ? Promise.resolve(loaded[k]) : (bodyLoads[k] ||= loadVersion(k, onProgress).finally(() => { delete bodyLoads[k]; }));
+const ensureLoaded = (k, onProgress, low) => loaded[k] ? Promise.resolve(loaded[k]) : (bodyLoads[k] ||= loadVersion(k, onProgress, low).finally(() => { delete bodyLoads[k]; }));
 let switching = false;                                                   // a Body type change is in progress: the sheet takes no other taps
 async function pick(k) {
   if (switching || !VERS[k].ready || (k === current && !pending)) return;
@@ -1559,8 +1612,9 @@ async function pick(k) {
     useProfile(VERS[k].gender);                                          // so that its catalog, colours and hairstyles are the ones in use while it is dressed
     await dress(L);
     { const P = profOf(L), w = P.wantHair || P.defaultHair; if (w && P.hairs.some((h) => h.id === w && h.glb)) { L.hairsStarted = true; await loadHairs(L, w); } }
+    await precompile(L);                                                 // the pieces that were just put on: linked without a stall before the first picture
     show(k, true);
-    if (!L.hairsRest) { L.hairsRest = true; L.hairsStarted = true; loadHairs(L); }   // its other hairstyles in the background
+    if (!L.hairsRest) { L.hairsRest = true; L.hairsStarted = true; loadHairs(L, null, true); }   // its other hairstyles in the background
   } catch (err) {
     info.errors.push(`${VERS[k].glb}: ${(err && err.message) || err}`);
     VERS[k].ready = false; pending = null;                               // the card goes back to "Coming soon"; the character on stage stays
@@ -1627,14 +1681,22 @@ renderer.setAnimationLoop((now) => {
   updateCamera(real, SHOT);
   if (backdrop) { backdrop.rotation.y = view.az; backdrop.position.y = fy - 0.002; }   // ?scene=: the room stays behind her while the camera turns
   renderer.render(scene, camera);
-  if (++frames === 3) info.ready = true;
+  if (++frames === 3) { info.ready = true; readyResolve(); if (roomOn && !SHOT) loadBackdrop(); }   // the room loads after the character is on screen
 });
 
 loaded[current].hairsStarted = true; loaded[current].hairsRest = true;
-await loadHairs(loaded[current]);                                      // hairstyles of the shown character, in the background
 for (const k of ORDER) {
-  if (loaded[k] || VERS[k].lazy) continue;                             // (the boy only loads when his card is tapped)
+  if (loaded[k]) continue;
   try {
-    queueThumbs(await ensureLoaded(k), false);
+    await bgReady(1500);                                               // the other body (girl page: the boy; boy page: the girl): after the first picture, low priority, not on the tap
+    const Lk = await ensureLoaded(k, null, true);
+    queueThumbs(Lk, false);
+    await precompile(Lk);
+    // its default outfit and hairstyle are fetched into the browser cache too (nothing is built from them yet), so its card tap is only decoding
+    const P = PROF[VERS[k].gender], items = (P.catalog && P.catalog.items) || [];
+    const want = Object.values((P.catalog && P.catalog.default) || {}).map((key) => (items.find((i) => i.key === key) || {}).glb);
+    const hh = P.hairs.find((h) => h.id === (P.defaultHair || 'bun')); if (hh) want.push(hh.glb);
+    for (const u of want.filter(Boolean)) { await bgReady(0); await fetch(u, { priority: 'low' }).then((r) => r.arrayBuffer()).catch(() => {}); }
   } catch (err) { info.errors.push(`${VERS[k].glb}: ${(err && err.message) || err}`); }
 }
+await loadHairs(loaded[current], null, true);                          // hairstyles of the shown character, in the background (after the first picture)
