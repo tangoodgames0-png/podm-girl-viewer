@@ -32,8 +32,8 @@ if (SHOT) document.body.classList.add('shot');
 //   assets/outfits_male.json: { body: { glb, scene?, ready }, colors?: <colours list url>, default: {...}, items: [...] }
 // While ready is false (or the file is missing) the boy's card is shown dimmed as "Coming soon" and nothing is loaded.
 // His body only loads when his card is tapped. Test hooks while his files are not there: ?boyglb=<body glb> ?boycat=<catalog>.
-const BOY_CAT_URL = Q.get('boycat') || 'assets/outfits_male.json?v=87ec26fac2';
-const BOY_COLOR_LISTS = ['assets/colors_male.json?v=64078b0428'];                // (named here for the site build)
+const BOY_CAT_URL = Q.get('boycat') || 'assets/outfits_male.json?v=a098394f29';
+const BOY_COLOR_LISTS = ['assets/colors_male.json?v=fa110ab52e'];                // (named here for the site build)
 let boyCat = null;
 try { const r = await fetch(BOY_CAT_URL); if (r.ok) boyCat = await r.json(); } catch (err) { /* no boy catalog: his card stays "Coming soon" */ }
 const BODY = (boyCat && boyCat.body) || {};
@@ -84,9 +84,6 @@ const TRIPO_SPRING = { maxAngle: Number(Q.get('smax') ?? 28) * Math.PI / 180, st
 // the body file (id 'bun', default), Ponytail / Braids = the 4 Dec files with the springs they had. The Tripo files (hair_girl_*.glb) stay on disk, unused.
 // Bob: still on hold (not listed). Colour maps: assets/colors.json = the one from before the Tripo hair (the Tripo maps are in colors.tripo_girl.json).
 const GIRL_HAIRS = [
-  { id: 'bun', label: 'Bun', glb: 'assets/hair_bun_HatOn.glb?v=0c2ceb355e' },   // the bun as a separate copy with HatOn (replaces the hair in the body file once loaded)
-  { id: 'ponytail', label: 'Ponytail', glb: 'assets/hair_ponytail.glb?v=efeb489d5d' },
-  { id: 'braids', label: 'Braids', glb: 'assets/hair_braids.glb?v=a571c713c0', spring: BRAID_SPRING },
   { id: 'bob_tripo', label: 'Bob', glb: 'assets/hair_girl_bob_tripo.glb?v=e3bd6414d7', hatOffset: {"matrix":[1.01657613,0.0008543,-0.00008421,0,-0.00076741,0.9075114,-0.05736996,0,0.00002334,0.06699209,0.96141707,0,0.00168479,0.04007676,0.00342228,1]} },
   { id: 'high_ponytail', label: 'High Ponytail', glb: 'assets/hair_girl_high_ponytail.glb?v=a5c4ad1e0f', hatOffset: {"matrix":[1.01657613,0.0008543,-0.00008421,0,-0.00076741,0.9075114,-0.05736996,0,0.00002334,0.06699209,0.96141707,0,0.00173154,0.04007676,0.00342228,1]} },
   { id: 'girl3_braids', label: 'Braids 2', glb: 'assets/hair_girl3_braids.glb?v=3f8cf49939', hatOffset: {"matrix":[1.01657613,0.0008543,-0.00008421,0,-0.00076741,0.9075114,-0.05736996,0,0.00002334,0.06699209,0.96141707,0,-0.00153195,0.04007676,0.00342228,1]} },
@@ -116,7 +113,7 @@ info.outfit = []; info.outfitErrors = [];
 //     'hair_bob.glb': {...} } }], eye: [{ id, name, default?, swatch: {mid, rim}, maps: { 'podm_v1.glb': { PODM_Eye: ... } } }] }
 // A colour swaps the colour picture of the named materials ('Skin_*' = every material starting with Skin_: the brows are on
 // the skin picture). The default colour is the model's own picture. ?hairColor=<id>&eyeColor=<id> picks them from the address.
-const COLORS_URL = 'assets/colors.json?v=ae5f56d31a';
+const COLORS_URL = 'assets/colors.json?v=86fa69899d';
 let colorList = null;
 let look = { hair: null, eye: null };                                    // the chosen colours of the character on stage
 const colorLoading = { hair: false, eye: false };
@@ -126,7 +123,7 @@ info.colors = look;
 // variables catalog / colorList / HAIRS / look / thumbs.hair / TABS always mirror the character on stage (useProfile);
 // code that works on one given character reads its profile with profOf(L) so that a background job cannot mix them up.
 const PROF = {
-  girl: { catalog: null, colorList: null, hairs: GIRL_HAIRS, look, thumbHair: {}, hairsLoaded: info.hairs, wantHair: null, ownHair: true, defaultHair: null },
+  girl: { catalog: null, colorList: null, hairs: GIRL_HAIRS, look, thumbHair: {}, hairsLoaded: info.hairs, wantHair: null, ownHair: false, defaultHair: 'high_ponytail' },
   boy: { catalog: null, colorList: null, hairs: BOY_HAIRS, look: { hair: null, eye: null }, thumbHair: {}, hairsLoaded: ['bun'], wantHair: null, ownHair: BOY_OWN_HAIR,
     defaultHair: BOY_OWN_HAIR ? null : (boyCat && boyCat.defaultHair) || (BOY_HAIRS[0] && BOY_HAIRS[0].id) || null },
 };
