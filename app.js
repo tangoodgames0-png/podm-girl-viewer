@@ -32,7 +32,7 @@ if (SHOT) document.body.classList.add('shot');
 //   assets/outfits_male.json: { body: { glb, scene?, ready }, colors?: <colours list url>, default: {...}, items: [...] }
 // While ready is false (or the file is missing) the boy's card is shown dimmed as "Coming soon" and nothing is loaded.
 // His body only loads when his card is tapped. Test hooks while his files are not there: ?boyglb=<body glb> ?boycat=<catalog>.
-const BOY_CAT_URL = Q.get('boycat') || 'assets/outfits_male.json?v=70a198a208';
+const BOY_CAT_URL = Q.get('boycat') || 'assets/outfits_male.json?v=2cb971e3f6';
 const BOY_COLOR_LISTS = ['assets/colors_male.json?v=fa110ab52e'];                // (named here for the site build)
 let boyCat = null;
 try { const r = await fetch(BOY_CAT_URL); if (r.ok) boyCat = await r.json(); } catch (err) { /* no boy catalog: his card stays "Coming soon" */ }
@@ -92,7 +92,7 @@ const GIRL_HAIRS = [
 // "hairs" ({ id, label, glb?, spring? } like the girl's). A boy catalog with no "hairs" gives him his own hair only.
 // "ownHair": false in the catalog = his own hair is hidden, only the listed styles are offered; "defaultHair" = the one he starts with.
 const BOY_OWN_HAIR = !(boyCat && boyCat.ownHair === false);
-const BOY_HAIRS = [...(BOY_OWN_HAIR ? [{ id: 'bun', label: 'Original' }] : []), ...((boyCat && boyCat.hairs) || []).filter((h) => h && h.id && h.id !== 'bun')];
+const BOY_HAIRS = [...(BOY_OWN_HAIR ? [{ label: 'Original', ...(boyCat && boyCat.ownHairInfo), id: 'bun' }] : []), ...((boyCat && boyCat.hairs) || []).filter((h) => h && h.id && h.id !== 'bun')];
 let HAIRS = GIRL_HAIRS;                                                  // the hairstyles of the character on stage
 info.hairs = ['bun']; info.hairMissing = [];
 
