@@ -32,15 +32,15 @@ if (SHOT) document.body.classList.add('shot');
 //   assets/outfits_male.json: { body: { glb, scene?, ready }, colors?: <colours list url>, default: {...}, items: [...] }
 // While ready is false (or the file is missing) the boy's card is shown dimmed as "Coming soon" and nothing is loaded.
 // His body only loads when his card is tapped. Test hooks while his files are not there: ?boyglb=<body glb> ?boycat=<catalog>.
-const BOY_CAT_URL = Q.get('boycat') || 'assets/outfits_male.json?v=8548b3b3f3';
-const BOY_COLOR_LISTS = ['assets/colors_male.json?v=9cba2b6874'];                // (named here for the site build)
+const BOY_CAT_URL = Q.get('boycat') || 'assets/outfits_male.json?v=87ec26fac2';
+const BOY_COLOR_LISTS = ['assets/colors_male.json?v=2851e3bc6d'];                // (named here for the site build)
 let boyCat = null;
 try { const r = await fetch(BOY_CAT_URL); if (r.ok) boyCat = await r.json(); } catch (err) { /* no boy catalog: his card stays "Coming soon" */ }
 const BODY = (boyCat && boyCat.body) || {};
 const VERS = {
-  1: { glb: 'assets/podm_v1.glb?v=6069e36c79', scene: 'assets/scene_podm_v1.json?v=edd3bc4981', look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75,
+  1: { glb: 'assets/podm_v1.glb?v=f3a40fea31', scene: 'assets/scene_podm_v1.json?v=47910fb0e5', look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75,
     gender: 'girl', title: 'PODM Girl', short: 'Girl', ready: true },
-  boy: { glb: Q.get('boyglb') || BODY.glb || 'assets/podm_boy_v1.glb?v=6ccdf8ca39', scene: BODY.scene || null, look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75,
+  boy: { glb: Q.get('boyglb') || BODY.glb || 'assets/podm_boy_v1.glb?v=b3dc2e0118', scene: BODY.scene || null, look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75,
     gender: 'boy', title: 'PODM Boy', short: 'Boy', ready: !!Q.get('boyglb') || !!BODY.ready, lazy: true },
 };
 const CARDS = Object.keys(VERS);                                         // the Body type cards
@@ -84,9 +84,12 @@ const TRIPO_SPRING = { maxAngle: Number(Q.get('smax') ?? 28) * Math.PI / 180, st
 // the body file (id 'bun', default), Ponytail / Braids = the 4 Dec files with the springs they had. The Tripo files (hair_girl_*.glb) stay on disk, unused.
 // Bob: still on hold (not listed). Colour maps: assets/colors.json = the one from before the Tripo hair (the Tripo maps are in colors.tripo_girl.json).
 const GIRL_HAIRS = [
-  { id: 'bun', label: 'Bun', glb: 'assets/hair_bun_HatOn.glb?v=120485c3cc' },   // the bun as a separate copy with HatOn (replaces the hair in the body file once loaded)
-  { id: 'ponytail', label: 'Ponytail', glb: 'assets/hair_ponytail.glb?v=3ff6180cc0' },
-  { id: 'braids', label: 'Braids', glb: 'assets/hair_braids.glb?v=b0588f186d', spring: BRAID_SPRING },
+  { id: 'bun', label: 'Bun', glb: 'assets/hair_bun_HatOn.glb?v=0c2ceb355e' },   // the bun as a separate copy with HatOn (replaces the hair in the body file once loaded)
+  { id: 'ponytail', label: 'Ponytail', glb: 'assets/hair_ponytail.glb?v=efeb489d5d' },
+  { id: 'braids', label: 'Braids', glb: 'assets/hair_braids.glb?v=a571c713c0', spring: BRAID_SPRING },
+  { id: 'bob_tripo', label: 'Bob', glb: 'assets/hair_girl_bob_tripo.glb?v=e3bd6414d7', hatOffset: {"matrix":[1.01657613,0.0008543,-0.00008421,0,-0.00076741,0.9075114,-0.05736996,0,0.00002334,0.06699209,0.96141707,0,0.00168479,0.04007676,0.00342228,1]} },
+  { id: 'high_ponytail', label: 'High Ponytail', glb: 'assets/hair_girl_high_ponytail.glb?v=a5c4ad1e0f', hatOffset: {"matrix":[1.01657613,0.0008543,-0.00008421,0,-0.00076741,0.9075114,-0.05736996,0,0.00002334,0.06699209,0.96141707,0,0.00173154,0.04007676,0.00342228,1]} },
+  { id: 'girl3_braids', label: 'Braids 2', glb: 'assets/hair_girl3_braids.glb?v=3f8cf49939', hatOffset: {"matrix":[1.01657613,0.0008543,-0.00008421,0,-0.00076741,0.9075114,-0.05736996,0,0.00002334,0.06699209,0.96141707,0,-0.00153195,0.04007676,0.00342228,1]} },
 ];
 // The boy: his own hair (id 'bun' always means "the hair that is in the body file") and whatever his catalog lists under
 // "hairs" ({ id, label, glb?, spring? } like the girl's). A boy catalog with no "hairs" gives him his own hair only.
@@ -102,7 +105,7 @@ info.hairs = ['bun']; info.hairMissing = [];
 // hair file. One piece per slot (top, bottom, shoes, head, acc:neck|hands|wrists|back|waist). The body is one mesh split
 // into skin zones (materials Skin_<zone>); a zone that a worn piece covers in every frame is hidden, so no skin pokes through.
 // Without the catalog (an older model with the outfit inside) the page works as before.
-const OUTFITS_URL = Q.get('girlcat') || 'assets/outfits.json?v=a992e7c7bf';
+const OUTFITS_URL = Q.get('girlcat') || 'assets/outfits.json?v=32183324fa';
 const TAB_SLOTS = { tops: (s) => s === 'top' || s === 'outer', bottoms: (s) => s === 'bottom', shoes: (s) => s === 'shoes', head: (s) => s === 'head', acc: (s) => s.startsWith('acc:') };
 const OPTIONAL_TABS = ['head', 'acc', 'shoes'];                                   // these can be empty ("None")
 let catalog = null;
@@ -113,7 +116,7 @@ info.outfit = []; info.outfitErrors = [];
 //     'hair_bob.glb': {...} } }], eye: [{ id, name, default?, swatch: {mid, rim}, maps: { 'podm_v1.glb': { PODM_Eye: ... } } }] }
 // A colour swaps the colour picture of the named materials ('Skin_*' = every material starting with Skin_: the brows are on
 // the skin picture). The default colour is the model's own picture. ?hairColor=<id>&eyeColor=<id> picks them from the address.
-const COLORS_URL = 'assets/colors.json?v=10314d3995';
+const COLORS_URL = 'assets/colors.json?v=f16c9ba301';
 let colorList = null;
 let look = { hair: null, eye: null };                                    // the chosen colours of the character on stage
 const colorLoading = { hair: false, eye: false };
@@ -318,6 +321,14 @@ try {
       if (r.ok) PROF.boy.colorList = await r.json();
     } catch (err) { info.errors.push(`boy colours: ${(err && err.message) || err}`); }
   })()]);
+  let draft = null;
+  for (const [g, list] of [['girl', GIRL_HAIRS], ['boy', BOY_HAIRS]]) {
+    const d = (draft && draft[g]) || {};
+    for (const h of [...((g === 'girl' && PROF.girl.catalog && PROF.girl.catalog.hairs) || []), ...(d.hairs || [])]) {
+      const i = list.findIndex((x) => x.id === h.id); if (i >= 0) list[i] = h; else list.push(h);
+    }
+    for (const c of (PROF[g].colorList && PROF[g].colorList.hair) || []) if (d.colors && d.colors[c.id]) c.maps = { ...c.maps, ...d.colors[c.id] };
+  }
   // a body with no scene file of its own is lit like the girl's (same stage), without her closed-eye picture
   for (const k of ORDER) if (!metas[k]) { const { head_closed, ...rest } = metas['1']; metas[k] = rest; }
 } catch (err) { fail(err); throw err; }
@@ -329,6 +340,7 @@ function initLook(P, fromAddress) {                                      // the 
   for (const kind of ['hair', 'eye']) {
     const q = fromAddress && kind !== 'eye' ? Q.get(`${kind}Color`) : null, list = (P.colorList && P.colorList[kind]) || [];  // eye colour choice removed (user 7 Dec): always the default eyes
     P.look[kind] = list.some((c) => c.id === q) ? q : (list.find((c) => c.default) || list[0] || {}).id || null;
+    if (kind === 'hair' && list.some((c) => c.id === q)) P.hairPicked = true;
   }
 }
 const START = VERS[current].gender;
@@ -409,7 +421,7 @@ scene.add(ground, blob);
 // The file is only downloaded when the room is on (first tap, or a saved choice / ?scene= at start).
 // glb origin = rug top = the character's floor (placed 2 mm under the floor shadow plane); unlit baked colours (toneMapped off); it turns with the camera (group.rotation.y = view.az)
 const SCENE_DIM = Math.min(1.2, Math.max(0.3, Number(Q.get('scenedim') ?? 1)));
-const SCENE_FILES = { dressing_room_v1: 'assets/scene_dressing_room_v1.glb?v=6e45aee36b' };   // the backdrops the app knows
+const SCENE_FILES = { dressing_room_v1: 'assets/scene_dressing_room_v1.glb?v=f0869c465d' };   // the backdrops the app knows
 const ROOM_ID = 'dressing_room_v1';
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch (err) { return null; } };
 const SCENE_PARAM = Q.get('scene');
@@ -753,13 +765,33 @@ function hatRing(src, headName) {
   B.forEach((e, b) => { if (!e || e.r < rx * 0.6) return; const a = b * TAU / HAT_BINS; out.push(new THREE.Vector3(cx + e.r * Math.sin(a), e.y0 + HAT_BAND_H / 2, zc + e.r * Math.cos(a)).applyMatrix4(hb.inv)); });
   return out;
 }
+// A hairstyle can move the hat (catalog hair "hatOffset"): a change in the rest-pose local space of the bone CC_Base_Head (metres),
+// new point = M x old point. Either { "matrix": [16 numbers, column-major] } or { "position": [x,y,z], "quaternion": [x,y,z,w],
+// "scale": [x,y,z] } (each optional). A hairstyle without it leaves the hat as its file has it. The hat file itself is not changed.
+function hatMatrix(o) {
+  const M = new THREE.Matrix4(), nums = (a, n) => Array.isArray(a) && a.length === n && a.every(Number.isFinite);
+  if (!o) return M;
+  if (nums(o.matrix, 16)) return M.fromArray(o.matrix);
+  return M.compose(new THREE.Vector3(...(nums(o.position, 3) ? o.position : [0, 0, 0])),
+    new THREE.Quaternion(...(nums(o.quaternion, 4) ? o.quaternion : [0, 0, 0, 1])).normalize(),
+    new THREE.Vector3(...(nums(o.scale, 3) ? o.scale : [1, 1, 1])));
+}
 function hatColliders(L) {
   const hat = L.worn.head && L.worn.head.item.hat ? L.worn.head : null;
-  L.hatCols = hat && hat.hatRing ? hat.hatRing.map((off) => ({ bone: L.model.getObjectByName('CC_Base_Head'), off, w: new THREE.Vector3(), reach: HAT_REACH })).filter((c) => c.bone) : [];
+  const hair = profOf(L).hairs.find((h) => h.id === L.hairSel), M = hatMatrix(hair && hair.hatOffset);
+  if (hat) for (const m of hat.meshes) {                                 // moved through the bind matrices, always from the file's own ones
+    const i = m.skeleton.bones.findIndex((b) => b.name === 'CC_Base_Head');
+    if (i < 0) continue;
+    const inv = m.skeleton.boneInverses, base = m.userData.hatBase || (m.userData.hatBase = inv.map((x) => x.clone()));
+    const T = base[i].clone().invert().multiply(M).multiply(base[i]);
+    inv.forEach((x, j) => x.multiplyMatrices(base[j], T));
+  }
+  info.hatOffset = hat && hair && hair.hatOffset ? hair.id : null;
+  L.hatCols = hat && hat.hatRing ? hat.hatRing.map((off) => ({ bone: L.model.getObjectByName('CC_Base_Head'), off: off.clone().applyMatrix4(M), w: new THREE.Vector3(), reach: HAT_REACH })).filter((c) => c.bone) : [];
   info.hatColliders = L.hatCols.length;
 }
 function fitToHair(L) {
-  applyHat(L);
+  applyHat(L); hatColliders(L);
   for (const p of Object.values(L.worn)) for (const m of p.meshes) {
     const d = m.morphTargetDictionary;
     if (!d || !m.morphTargetInfluences) continue;
@@ -879,6 +911,9 @@ function loadColorTex(path, like) {
   }
   return colorTex.get(path);
 }
+// A hairstyle can start in its own colour (catalog hair "defaultColor": <colour id>; "swatches": { <colour id>: {mid, light, shadow} }
+// changes how that button looks for this style only). It counts until the user picks a colour; then the pick goes for every style.
+const hairColourOf = (P, hair) => (!P.hairPicked && hair && hair.defaultColor) || P.look.hair;
 // put the chosen colour (look[kind]) on every material of this kind; GPU copies that nothing shows any more are freed
 async function applyColor(L, kind, newThumbs = false) {
   const P = L && profOf(L);
@@ -888,7 +923,9 @@ async function applyColor(L, kind, newThumbs = false) {
   const targets = colorTargets(L, kind), want = [];
   for (const [m, { file, key }] of targets) {
     if (!('podmMap' in m.userData)) m.userData.podmMap = m.map;           // the model's own picture = the default colour
-    const p = c && c.maps && c.maps[file] && c.maps[file][key];
+    const own = kind === 'hair' && P.hairs.find((x) => x.glb && fileOf(x.glb) === file);        // this style's own start colour, if it has one
+    const cc = own ? P.colorList[kind].find((x) => x.id === hairColourOf(P, own)) || c : c;
+    const p = cc && cc.maps && cc.maps[file] && cc.maps[file][key];
     want.push([m, p ? loadColorTex(p, m.userData.podmMap) : Promise.resolve(m.userData.podmMap)]);
   }
   colorLoading[kind] = true;
@@ -913,8 +950,10 @@ async function applyColor(L, kind, newThumbs = false) {
   }
 }
 function pickColor(kind, id) {
-  if (!colorList || look[kind] === id || !(colorList[kind] || []).some((c) => c.id === id)) return;
+  const P = PROF[VERS[current].gender], L = loaded[current], worn = L && P.hairs.find((h) => h.id === L.hairSel);
+  if (!colorList || (kind === 'hair' ? hairColourOf(P, worn) : look[kind]) === id || !(colorList[kind] || []).some((c) => c.id === id)) return;
   look[kind] = id;
+  if (kind === 'hair') P.hairPicked = true;
   syncLookUrl();
   renderGrid();
   applyColor(loaded[current], kind, true).then(renderGrid);
@@ -924,7 +963,8 @@ function syncLookUrl() {
   const u = new URL(location.href);
   for (const kind of ['hair', 'eye']) {
     const d = colorList && ((colorList[kind] || []).find((c) => c.default) || {}).id;
-    if (!look[kind] || look[kind] === d) u.searchParams.delete(`${kind}Color`); else u.searchParams.set(`${kind}Color`, look[kind]);
+    const P = PROF[VERS[current].gender], keep = kind === 'hair' && P.hairPicked && P.hairs.some((h) => h.defaultColor);   // a pick of the default colour must survive a reload
+    if (!look[kind] || (look[kind] === d && !keep)) u.searchParams.delete(`${kind}Color`); else u.searchParams.set(`${kind}Color`, look[kind]);
   }
   history.replaceState(null, '', u);
 }
@@ -1479,8 +1519,9 @@ function swatchRow(kind) {
   row.className = 'swatches'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', title);
   const lbl = document.createElement('span');
   lbl.className = 'lbl'; lbl.textContent = title; row.appendChild(lbl);
+  const P = PROF[VERS[current].gender], L = loaded[current], worn = kind === 'hair' && L && P.hairs.find((h) => h.id === L.hairSel);
   for (const c of colorList[kind]) {
-    const sel = look[kind] === c.id, s = c.swatch || {};
+    const sel = (kind === 'hair' ? hairColourOf(P, worn) : look[kind]) === c.id, s = (worn && worn.swatches && worn.swatches[c.id]) || c.swatch || {};
     const b = document.createElement('button');
     b.className = `sw${sel ? ' sel' : ''}${sel && colorLoading[kind] ? ' busy' : ''}`;
     b.setAttribute('aria-pressed', sel ? 'true' : 'false'); b.setAttribute('aria-label', `${title} ${c.name}`); b.title = c.name;
