@@ -32,7 +32,7 @@ if (SHOT) document.body.classList.add('shot');
 //   assets/outfits_male.json: { body: { glb, scene?, ready }, colors?: <colours list url>, default: {...}, items: [...] }
 // While ready is false (or the file is missing) the boy's card is shown dimmed as "Coming soon" and nothing is loaded.
 // His body only loads when his card is tapped. Test hooks while his files are not there: ?boyglb=<body glb> ?boycat=<catalog>.
-const BOY_CAT_URL = Q.get('boycat') || 'assets/outfits_male.json?v=a098394f29';
+const BOY_CAT_URL = Q.get('boycat') || 'assets/outfits_male.json?v=70a198a208';
 const BOY_COLOR_LISTS = ['assets/colors_male.json?v=fa110ab52e'];                // (named here for the site build)
 let boyCat = null;
 try { const r = await fetch(BOY_CAT_URL); if (r.ok) boyCat = await r.json(); } catch (err) { /* no boy catalog: his card stays "Coming soon" */ }
@@ -86,7 +86,7 @@ const TRIPO_SPRING = { maxAngle: Number(Q.get('smax') ?? 28) * Math.PI / 180, st
 const GIRL_HAIRS = [
   { id: 'bob_tripo', label: 'Bob', glb: 'assets/hair_girl_bob_tripo.glb?v=e3bd6414d7', hatOffset: {"matrix":[1.01657613,0.0008543,-0.00008421,0,-0.00076741,0.9075114,-0.05736996,0,0.00002334,0.06699209,0.96141707,0,0.00168479,0.04007676,0.00342228,1]} },
   { id: 'high_ponytail', label: 'High Ponytail', glb: 'assets/hair_girl_high_ponytail.glb?v=a5c4ad1e0f', hatOffset: {"matrix":[1.01657613,0.0008543,-0.00008421,0,-0.00076741,0.9075114,-0.05736996,0,0.00002334,0.06699209,0.96141707,0,0.00173154,0.04007676,0.00342228,1]} },
-  { id: 'girl3_braids', label: 'Braids 2', glb: 'assets/hair_girl3_braids.glb?v=3f8cf49939', hatOffset: {"matrix":[1.01657613,0.0008543,-0.00008421,0,-0.00076741,0.9075114,-0.05736996,0,0.00002334,0.06699209,0.96141707,0,-0.00153195,0.04007676,0.00342228,1]} },
+  { id: 'girl3_braids', label: 'Braids', glb: 'assets/hair_girl3_braids.glb?v=3f8cf49939', hatOffset: {"matrix":[1.01657613,0.0008543,-0.00008421,0,-0.00076741,0.9075114,-0.05736996,0,0.00002334,0.06699209,0.96141707,0,-0.00153195,0.04007676,0.00342228,1]} },
 ];
 // The boy: his own hair (id 'bun' always means "the hair that is in the body file") and whatever his catalog lists under
 // "hairs" ({ id, label, glb?, spring? } like the girl's). A boy catalog with no "hairs" gives him his own hair only.
@@ -910,7 +910,10 @@ function loadColorTex(path, like) {
 }
 // A hairstyle can start in its own colour (catalog hair "defaultColor": <colour id>; "swatches": { <colour id>: {mid, light, shadow} }
 // changes how that button looks for this style only). It counts until the user picks a colour; then the pick goes for every style.
-const hairColourOf = (P, hair) => (!P.hairPicked && hair && hair.defaultColor) || P.look.hair;
+const hairColourOf = (P, hair) => {
+  const c = (!P.hairPicked && hair && hair.defaultColor) || P.look.hair;
+  return hair && (hair.hideColors || []).includes(c) ? hair.defaultColor || c : c;   // "hideColors": not offered for this style
+};
 // put the chosen colour (look[kind]) on every material of this kind; GPU copies that nothing shows any more are freed
 async function applyColor(L, kind, newThumbs = false) {
   const P = L && profOf(L);
@@ -1485,9 +1488,9 @@ function restartIdle() {
 }
 function cancelAutoWhole() { idleArmed = false; clearTimeout(idleTimer); }
 for (const ev of ['pointerdown', 'wheel', 'keydown']) document.addEventListener(ev, restartIdle, { capture: true, passive: true });
-function card({ img, selected, caption, busy, onPick, label, none, soon }) {
+function card({ img, selected, caption, busy, onPick, label, none, soon, hair }) {
   const b = document.createElement('button');
-  b.className = `card${selected ? ' sel' : ''}${busy ? ' busy' : ''}${none ? ' none' : ''}${soon ? ' soon' : ''}`;
+  b.className = `card${selected ? ' sel' : ''}${busy ? ' busy' : ''}${none ? ' none' : ''}${soon ? ' soon' : ''}${hair ? ' hair' : ''}`;
   if (soon) { b.disabled = true; b.setAttribute('aria-disabled', 'true'); }
   if (none) b.textContent = none;
   b.setAttribute('role', 'option'); b.setAttribute('aria-selected', selected ? 'true' : 'false'); b.setAttribute('aria-label', label);
@@ -1518,6 +1521,7 @@ function swatchRow(kind) {
   lbl.className = 'lbl'; lbl.textContent = title; row.appendChild(lbl);
   const P = PROF[VERS[current].gender], L = loaded[current], worn = kind === 'hair' && L && P.hairs.find((h) => h.id === L.hairSel);
   for (const c of colorList[kind]) {
+    if (worn && (worn.hideColors || []).includes(c.id)) continue;
     const sel = (kind === 'hair' ? hairColourOf(P, worn) : look[kind]) === c.id, s = (worn && worn.swatches && worn.swatches[c.id]) || c.swatch || {};
     const b = document.createElement('button');
     b.className = `sw${sel ? ' sel' : ''}${sel && colorLoading[kind] ? ' busy' : ''}`;
@@ -1544,7 +1548,7 @@ function renderGrid() {
     if (colorList) for (const kind of ['hair']) if ((colorList[kind] || []).length > 1 && !(kind === 'hair' && curHair && curHair.noColors)) grid.appendChild(swatchRow(kind));
     for (const h of HAIRS) {
       if (h.id !== 'bun' && !(L && L.hairs[h.id])) continue;            // missing or still loading: no card
-      grid.appendChild(card({ img: thumbs.hair[h.id], selected: L && L.hairSel === h.id, caption: h.label, label: `Hairstyle ${h.label}`,
+      grid.appendChild(card({ img: thumbs.hair[h.id], selected: L && L.hairSel === h.id, caption: h.label, label: `Hairstyle ${h.label}`, hair: true,
         busy: !thumbs.hair[h.id], onPick: () => pickHair(h.id) }));
     }
   } else if (catalog) {
