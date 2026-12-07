@@ -46,7 +46,7 @@
   #sheet.collapsed { transform: translateY(calc(var(--sheet-h) - var(--peek))); }
   #grab { flex: none; height: 30px; display: grid; place-items: center; width: 100%; touch-action: none; }
   #grab i { width: 44px; height: 5px; border-radius: 5px; background: #c9c5c0; }
-  #tabs { flex: none; height: 84px; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border-bottom: 1px solid var(--line); }
+  #tabs { flex: none; height: 84px; display: grid; grid-auto-flow: column; grid-auto-columns: max-content; justify-content: space-between; padding: 0 14px; border-bottom: 1px solid var(--line); }   /* GC-01: the first label no longer sits on the screen edge */
   #tabs button[hidden] { display: none; }
   #tabs.many button { font-size: 12.5px; }
   #tabs button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding-bottom: 8px;
@@ -81,6 +81,8 @@
   .sw.sel { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .14), 0 0 0 3px #fff, 0 0 0 5.5px var(--gold); }
   .sw.busy::after { content: ""; position: absolute; inset: 9px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .45);
     border-top-color: #fff; animation: spin .8s linear infinite; }
+  .card.soon { opacity: .5; cursor: default; }                   /* a body or a list that is not there yet (not tappable) */
+  .card.soon:active { transform: none; }
   .card.none { display: grid; place-items: center; color: var(--muted); font-weight: 700; font-size: 13px; }
   .card.busy::before { content: ""; position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; border-radius: 50%;
     border: 3px solid rgba(0, 0, 0, .1); border-top-color: var(--gold); animation: spin .8s linear infinite; }
@@ -172,6 +174,6 @@
     <button id="next">Next</button>
   </section>
 </div>
-<script type="module" src="./app.js?v=0c4bbf85f2"></script>
+<script type="module" src="./app.js?v=c919f3cde3"></script>
 </body>
 </html>

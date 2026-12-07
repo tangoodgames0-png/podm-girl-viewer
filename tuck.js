@@ -139,19 +139,23 @@ function keptVertices(m, pos, boxes, weldParts = true) {
 // vertices inside a box of the worn top's "tuckSpare" (rest space, m) are never clipped: spots where that top itself dips
 // into the skin in some frames and the bottom is what hides it
 const spared = (x, y, z, boxes) => !!boxes && boxes.some(([lo, hi]) => x >= lo[0] && x <= hi[0] && y >= lo[1] && y <= hi[1] && z >= lo[2] && z <= hi[2]);
-export function tuckBottom(piece, hems, spare) {
+// frontOnly (GSB-01 staging): the front half (z > 0) is not clipped, only the back keeps the tuck
+export function tuckBottom(piece, hems, spare, frontOnly = false) {
   if (!Array.isArray(hems)) hems = hems ? [hems] : [];                  // one hem map or none, as before layers
   const cuts = hems.map(cutOf);
   const cut = cuts.length ? cuts[0].map((_, k) => Math.min(...cuts.map((c) => c[k]))) : null;
   for (const m of piece.meshes) {
     const attr = m.geometry.attributes.podmTuck, a = attr.array;
     a.fill(-1);
+    { const ka = m.geometry.attributes.podmKeep;                          // frontOnly: the front half is also left unmarked, so the top is not drawn over it
+      if (ka) { const base = (m.userData.podmKeepBase ||= Float32Array.from(ka.array)); ka.array.set(base); if (frontOnly) { const p0 = restOf(m); for (let i = 0; i < ka.array.length; i++) if (p0[i * 3 + 2] > 0.0) ka.array[i] = 1; } ka.needsUpdate = true; } }
     if (cut) {
       const pos = restOf(m), kept = keptVertices(m, pos, piece.item.tuckKeep), n = cut.length;
       for (let i = 0; i < a.length; i++) {
         if (kept[i]) continue;
         const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
         if (spared(x, y, z, spare)) continue;
+        if (frontOnly && z > 0.0) continue;
         const f = binPos(x, z) - 0.5, k0 = (Math.floor(f) + n) % n, k1 = (k0 + 1) % n, s = f - Math.floor(f);
         const near = s < 0.5 ? cut[k0] : cut[k1];
         if (near === Infinity) continue;
@@ -163,6 +167,334 @@ export function tuckBottom(piece, hems, spare) {
     }
     attr.needsUpdate = true;
   }
+}
+
+// ---------- shoe tuck: a long trouser worn over a shoe hides the shoe above its hem ----------
+// Boy shoes with a high collar, heel counter or pull loop stand outside the back wall of an original-hem trouser (a few cm
+// above the sole up to ~19 cm). Same idea as the bottom under a top: the shoe is not drawn above the trouser's hem line.
+// Per leg (rest x sign) the hem map is read from the trouser's rest (bind) shape: per direction around the leg, the lowest
+// cloth of the leg opening and its distance from the leg axis, so a higher front hem and a lower back hem are both kept.
+// It goes to the shoe as a small table; each pixel of the shoe compares its own rest position with it (not the corners of
+// big triangles), so the cut follows the hem line exactly. Shoe cloth above the line, inside the trouser outline plus
+// `reach` outside it (the heel counter stands outside the back wall), is not drawn; below the line the shoe is drawn as it is.
+// The hem line follows the animation: every frame the lowest cloth of each leg opening is read in its posed shape and put
+// into the frame of the foot (the shoe's own bone), so the cut moves with the shoe when the heel lifts or the ankle turns.
+// Render only: no file changes. ?tuck=0 turns it off with the other tuck masks.
+export const SHOE = {
+  bins: 180,        // directions around a leg (2 deg)
+  near: 0.30,       // m, rest height below which trouser cloth counts as the leg opening
+  ring: [0.12, 0.17], // m above the lowest cloth: the slice whose box centre is the leg axis (above every hem, below the knee)
+  reachBack: 0.12,  // m beyond the hem radius at the back that shoe cloth is still tucked (heel counter, pull loop)
+  reachFront: 0.04,    // and at the front (any reach there cuts the tongue in front of the ankle and shows skin)
+  liftFront: 0.012, // m: the same at the front (the shoe tongue fills the gap under the front of the cuff)
+  lift: 0.003,      // m above the hem line, at the back, where the cut of cloth standing out of the wall starts (at the front it is 0: the cut edge is the cuff edge itself)
+  pokeBack: 0.12,   // m: the same at the back of the leg (heel loops and tabs stand further out; the far side of the opening is further away there)
+  innerH: 0.08,     // m above the hem line: up to here (at the front and sides) shoe cloth well inside the wall is the collar in the opening
+  inner: 0.8,       // share of the trouser wall radius below which shoe cloth is inside the opening and never cut
+  farOut: 0.03,     // m above the hem line: at the back, shoe cloth this high with no trouser or skin behind it (beside the cuff) is cut
+  skinMargin: 0.0008, // m: the bare leg skin must be this much nearer than the cloth for the shoe to stay (the leg skin touches the cloth in places: no dots)
+  poke: 0.10,       // m: the most that shoe cloth can stand in front of the trouser cloth at its pixel and still be cut (further: the far side of the opening)
+  closeUp: 0.3,     // share of the screen width the feet region covers from which the depth targets are full size
+  depthScale: 0.5,  // the depth targets are this share of the screen size (the cut edge is still clean at dpr 2 and up)
+  bias: 0.002,      // m: shoe cloth up to this far behind the trouser cloth counts as in front (no flicker)
+  backIn: 0.7,      // at the back the shoe above the hem line is drawn in to this share of the hem radius
+  backRamp: 0.012,  // m above the hem line over which it goes in
+  collapse: 0.07,   // m above the hem line: the shoe in reach goes on to the leg axis (so nothing can show through the cloth)
+  far: 0.12,        // m above the hem line: shoe cloth in reach this high is cut outright (and drawn on the leg axis)
+  axis: 0.1,        // its radius there, as a share of the hem radius
+  liftBack: 0.006,  // m above the hem line where the cut starts straight at the back (the cuff edge there stays clean)
+  deep: [0.02, 0.05], // m above the hem line: from the first to the second value the shoe goes in to half the hem radius (hidden inside the leg)
+  inset: 0.004,     // m, shoe cloth this close inside the wall already counts as standing out of it
+  smooth: 3,        // directions each side that the posed hem line is averaged over
+  rows: 48, cell: 0.005, // the wall of the trouser above its hem: outer radius per direction, every 5 mm up from the hem line
+  band: 0.03,       // m above the lowest cloth: the cuff band whose posed vertices give the hem line each frame
+  minw: 2,          // directions each side over which the lowest posed cloth is taken (the hem edge is a polyline)
+  follow: 0.08,     // m above the lowest cloth: the vertices of the leg opening that are followed in the animation
+};
+function legHems(piece) {
+  const { bins, near, ring } = SHOE, legs = [];
+  for (const side of [1, -1]) {
+    const pts = [];                                                      // surface samples of the leg opening (about every 2.5 mm)
+    for (const m of piece.meshes) {
+      const g = m.geometry, p = restOf(m), idx = g.index ? g.index.array : null, count = idx ? idx.length : g.attributes.position.count;
+      for (let t = 0; t < count; t += 3) {
+        const a = idx ? idx[t] : t, b = idx ? idx[t + 1] : t + 1, c = idx ? idx[t + 2] : t + 2;
+        const xs = (p[a * 3] + p[b * 3] + p[c * 3]) / 3;
+        if ((xs > 0) !== (side > 0)) continue;
+        if (Math.min(p[a * 3 + 1], p[b * 3 + 1], p[c * 3 + 1]) > near) continue;
+        const ax = p[a * 3], ay = p[a * 3 + 1], az = p[a * 3 + 2];
+        const ux = p[b * 3] - ax, uy = p[b * 3 + 1] - ay, uz = p[b * 3 + 2] - az, vx = p[c * 3] - ax, vy = p[c * 3 + 1] - ay, vz = p[c * 3 + 2] - az;
+        const n = Math.min(40, Math.max(1, Math.ceil(Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz), Math.hypot(ux - vx, uy - vy, uz - vz)) / 0.0025)));
+        for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const s = i / n, r = j / n; if (ay + uy * s + vy * r < near) pts.push(ax + ux * s + vx * r, ay + uy * s + vy * r, az + uz * s + vz * r); }
+      }
+    }
+    if (pts.length < 300) { legs.push(null); continue; }
+    let low = Infinity;
+    for (let i = 1; i < pts.length; i += 3) low = Math.min(low, pts[i]);
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < pts.length; i += 3) if (pts[i + 1] >= low + ring[0] && pts[i + 1] <= low + ring[1]) { x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]); z0 = Math.min(z0, pts[i + 2]); z1 = Math.max(z1, pts[i + 2]); }
+    if (!(x1 > x0)) { legs.push(null); continue; }
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, hem = new Float32Array(bins).fill(Infinity), rad = new Float32Array(bins);
+    const binOf = (x, z) => Math.floor((Math.atan2(x - cx, z - cz) + Math.PI) / (2 * Math.PI) * bins) % bins;
+    for (let i = 0; i < pts.length; i += 3) {
+      const k = binOf(pts[i], pts[i + 2]);
+      if (pts[i + 1] < hem[k]) { hem[k] = pts[i + 1]; rad[k] = Math.hypot(pts[i] - cx, pts[i + 2] - cz); }
+    }
+    if ([...hem].filter((h) => h !== Infinity).length < bins * 0.25) { legs.push(null); continue; }
+    for (let k = 0; k < bins; k++) if (hem[k] === Infinity) {              // an empty direction takes the nearest filled ones, linear
+      let a = 1, b = 1;
+      while (hem[(k - a + bins) % bins] === Infinity) a++;
+      while (hem[(k + b) % bins] === Infinity) b++;
+      const ka = (k - a + bins) % bins, kb = (k + b) % bins, s = a / (a + b);
+      hem[k] = hem[ka] * (1 - s) + hem[kb] * s; rad[k] = rad[ka] * (1 - s) + rad[kb] * s;
+    }
+    // outer radius of the trouser wall per direction and height above its own hem line (rows: empty ones take the row below)
+    const wall = new Float32Array(bins * SHOE.rows);
+    for (let i = 0; i < pts.length; i += 3) {
+      const k = binOf(pts[i], pts[i + 2]), j = Math.floor((pts[i + 1] - hem[k]) / SHOE.cell);
+      if (j < 0 || j >= SHOE.rows) continue;
+      wall[k * SHOE.rows + j] = Math.max(wall[k * SHOE.rows + j], Math.hypot(pts[i] - cx, pts[i + 2] - cz));
+    }
+    for (let k = 0; k < bins; k++) for (let j = 0; j < SHOE.rows; j++) if (!wall[k * SHOE.rows + j]) {
+      let a = 1, b = 1, va = 0, vb = 0;
+      while (j - a >= 0 && !(va = wall[k * SHOE.rows + j - a])) a++;
+      while (j + b < SHOE.rows && !(vb = wall[k * SHOE.rows + j + b])) b++;
+      wall[k * SHOE.rows + j] = va && vb ? (va * b + vb * a) / (a + b) : va || vb || rad[k];
+    }
+    // the vertices of the leg opening, followed in the animation: mesh, vertex, direction, and the lowest of them per direction at rest
+    const follow = new Int32Array(bins * 2).fill(-1), hemV = new Float32Array(bins).fill(Infinity), hemX = new Float32Array(bins), hemZ = new Float32Array(bins);   // per direction: the lowest vertex (mesh, vertex)
+    piece.meshes.forEach((m, mi) => {
+      const p = restOf(m);
+      for (let i = 0; i < p.length; i += 3) if ((p[i] > 0) === (side > 0) && p[i + 1] < low + SHOE.follow) {
+        const k = binOf(p[i], p[i + 2]);
+        if (p[i + 1] < hemV[k]) { hemV[k] = p[i + 1]; hemX[k] = p[i]; hemZ[k] = p[i + 2]; follow[k * 2] = mi; follow[k * 2 + 1] = i / 3; }
+      }
+    });
+    const mem = { mesh: [], vert: [], bin: [], x: [], z: [] };                // the cuff band: every vertex within SHOE.band of the lowest cloth
+    piece.meshes.forEach((m, mi) => {
+      const p = restOf(m);
+      for (let i = 0; i < p.length; i += 3) if ((p[i] > 0) === (side > 0) && p[i + 1] < low + SHOE.band) { mem.mesh.push(mi); mem.vert.push(i / 3); mem.bin.push(binOf(p[i], p[i + 2])); mem.x.push(p[i]); mem.z.push(p[i + 2]); }
+    });
+    legs.push({ cx, cz, hem, rad, wall, follow, hemV, hemX, hemZ, mem });
+  }
+  // wall table (static): per leg `rows` rows of the outer radius; line table (moves with the animation): per leg hem line (r) and its radius (g)
+  const wallData = new Float32Array(bins * 2 * SHOE.rows * 4).fill(1000), lineData = new Float32Array(bins * 2 * 4).fill(1000);
+  const centre = new THREE.Vector4(0, 0, 0, 0);
+  legs.forEach((leg, row) => {
+    if (!leg) return;
+    for (let k = 0; k < bins; k++) {
+      for (let j = 0; j < SHOE.rows; j++) wallData[((row * SHOE.rows + j) * bins + k) * 4] = leg.wall[k * SHOE.rows + j];
+      lineData[(row * bins + k) * 4] = leg.hem[k]; lineData[(row * bins + k) * 4 + 1] = leg.rad[k];
+    }
+    if (row === 0) { centre.x = leg.cx; centre.y = leg.cz; } else { centre.z = leg.cx; centre.w = leg.cz; }
+  });
+  const table = (data, rows) => { const t = new THREE.DataTexture(data, bins, rows, THREE.RGBAFormat, THREE.FloatType); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
+  return { wallTex: table(wallData, 2 * SHOE.rows), lineTex: table(lineData, 2), lineData, centre, legs, dispose() { this.wallTex.dispose(); this.lineTex.dispose(); } };
+}
+const SHOE_GLSL_V = `
+attribute vec3 podmRest;
+`;
+const SHOE_GLSL_F = `
+uniform float uTuckOn, uShoeOn; uniform sampler2D uShoeWall, uShoeLine; uniform vec4 uLegC; uniform vec4 uShoeP;
+float podmWall(float k, float j, float row) { return texture2D(uShoeWall, vec2((k + 0.5) / ${SHOE.bins}.0, (row * ${SHOE.rows}.0 + j + 0.5) / ${2 * SHOE.rows}.0)).r; }
+vec2 podmLine(float k, float row) { return texture2D(uShoeLine, vec2((k + 0.5) / ${SHOE.bins}.0, (row + 0.5) / 2.0)).rg; }
+struct PodmHem { float row, k0, k1, s, ang, back, hem, hr, r; vec2 d; };
+bool podmHem(vec3 rest, out PodmHem H) {
+  H.row = rest.x > 0.0 ? 0.0 : 1.0;
+  vec2 c = H.row < 0.5 ? uLegC.xy : uLegC.zw; H.d = rest.xz - c; H.r = length(H.d);
+  if (H.r < 0.0001) return false;
+  H.ang = atan(H.d.x, H.d.y); float f = (H.ang + 3.14159265) / 6.2831853 * ${SHOE.bins}.0 - 0.5, fl = floor(f); H.s = f - fl;
+  H.k0 = mod(fl + ${SHOE.bins}.0, ${SHOE.bins}.0); H.k1 = mod(H.k0 + 1.0, ${SHOE.bins}.0);
+  vec2 hr = mix(podmLine(H.k0, H.row), podmLine(H.k1, H.row), H.s); H.hem = hr.x; H.hr = hr.y;
+  H.back = smoothstep(0.35, 0.85, -cos(H.ang));
+  return true;
+}
+float podmReach(PodmHem H) { return mix(uShoeP.y, uShoeP.x, H.back); }
+uniform sampler2D uTrDepth, uBdDepth; uniform vec2 uTrRes, uTrCam, uTrTex;
+varying vec3 vRest;
+float podmLin(float z) { return uTrCam.x * uTrCam.y / (uTrCam.y - z * (uTrCam.y - uTrCam.x)); }
+// shoe cloth above the hem line, inside the leg + reach, that is in front of the trouser cloth seen at its pixel is not drawn:
+// where there is no trouser cloth at the pixel (below the cuff, beside the leg) the shoe stays; the edge is the cuff itself
+bool podmShoeCut() {
+#ifdef PODM_NODEPTH
+  return false;
+#else
+  if (uTuckOn < 0.5 || uShoeOn < 0.5) return false;
+  PodmHem H; if (!podmHem(vRest, H)) return false;
+  if (vRest.y <= H.hem + uShoeP.z) return false;
+  if (H.r > H.hr + podmReach(H)) return false;
+  vec2 tuv = gl_FragCoord.xy / uTrRes;
+  float zt = texture2D(uTrDepth, tuv).r, zb = texture2D(uBdDepth, tuv).r;
+  if (zt > 0.99999) {                                                      // no cloth at this pixel: at the back of the leg, high above the hem, shoe cloth standing out beside/behind the cuff (heel loop, counter) is cut too
+    return zb > 0.99999 && H.back > 0.5 && vRest.y > H.hem + ${SHOE.farOut};
+  }
+  if (podmLin(zt) - podmLin(zb) > ${SHOE.skinMargin}) return false;       // bare leg skin is clearly nearer than the cloth (the shoe fills the gap)
+  if (texture2D(uTrDepth, tuv + vec2(uTrTex.x, 0.0)).r > 0.99999 || texture2D(uTrDepth, tuv - vec2(uTrTex.x, 0.0)).r > 0.99999 ||
+      texture2D(uTrDepth, tuv + vec2(0.0, uTrTex.y)).r > 0.99999 || texture2D(uTrDepth, tuv - vec2(0.0, uTrTex.y)).r > 0.99999) return false;   // the rim of the cloth (one depth texel in): the cut stays inside the cuff edge
+  float d = podmLin(zt) - podmLin(gl_FragCoord.z);                         // how far the shoe pixel is in front of the cloth
+  return d > -${SHOE.bias} && d < mix(${SHOE.poke}, ${SHOE.pokeBack}, smoothstep(0.3, 0.8, H.back));
+#endif
+}`;
+// a freshly bound boy shoe: its materials (and shadow materials) read the hem table of the trouser worn with it
+export function prepareShoe(meshes) {
+  const u = { uShoeOn: { value: 0 }, uShoeWall: { value: null }, uShoeLine: { value: null }, uLegC: { value: new THREE.Vector4() }, uShoeP: { value: new THREE.Vector4() } };
+  const done = new Set();                                                // the two shoes may share one material: patched once
+  for (const m of meshes) {
+    const rest = restOf(m);
+    m.geometry.setAttribute('podmRest', new THREE.BufferAttribute(rest, 3));
+    // which leg the mesh is (rest x) and its main bone (the foot): the hem line is followed in that bone's frame
+    let sx = 0; for (let i = 0; i < rest.length; i += 3) sx += rest[i];
+    const si = m.geometry.attributes.skinIndex, sw = m.geometry.attributes.skinWeight, load = new Float32Array(m.skeleton.bones.length);
+    for (let i = 0; i < si.count; i++) for (let j = 0; j < 4; j++) load[si.getComponent(i, j)] += sw.getComponent(i, j);
+    m.userData.podmLeg = sx > 0 ? 0 : 1; m.userData.podmFoot = load.indexOf(Math.max(...load));
+    const depth = new THREE.MeshDepthMaterial();
+    for (const material of [...[].concat(m.material), depth]) {
+      if (done.has(material)) continue;
+      done.add(material);
+      const before = material.onBeforeCompile, key = material.customProgramCacheKey();
+      material.onBeforeCompile = (s, r) => {
+        before.call(material, s, r);
+        Object.assign(s.uniforms, u, depthU); s.uniforms.uTuckOn = tuckOn;
+        s.vertexShader = SHOE_GLSL_V + '\nvarying vec3 vRest;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRest = podmRest;');
+        s.fragmentShader = (material.isMeshDepthMaterial ? '#define PODM_NODEPTH\n' : '') + SHOE_GLSL_F + '\n' + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if (podmShoeCut()) discard;');
+      };
+      material.customProgramCacheKey = () => `${key}-shoetuck`;
+      material.needsUpdate = true;
+    }
+    m.customDepthMaterial = depth;
+  }
+  return u;
+}
+// the trouser (A) and the trouser with the body skin (B) as the camera sees them, drawn into depth textures right before each frame:
+// the shoe is cut only where the nearest cloth-or-skin at its pixel is the trouser (a shoe pixel in front of bare leg skin stays: it fills the gap)
+const depthU = { uTrDepth: { value: null }, uBdDepth: { value: null }, uTrRes: { value: new THREE.Vector2(1, 1) }, uTrTex: { value: new THREE.Vector2(1, 1) }, uTrCam: { value: new THREE.Vector2(0.02, 20) } };
+const depthRef = { meshes: null, skin: [], shoes: null, rtA: null, rtB: null, busy: false, ms: 0, frames: 0, off: false };
+const _box = new THREE.Box3(), _v = new THREE.Vector3(), _bp = new THREE.Vector3();
+// on screen = every parent up to the scene is visible (a taken-off or hidden piece, or the other body type, costs nothing)
+function onScreen(o, scene) { for (; o; o = o.parent) { if (!o.visible) return false; if (o === scene) return true; } return false; }
+export function installShoeDepth(renderer) {
+  const orig = renderer.render.bind(renderer), size = new THREE.Vector2(), rsz = new THREE.Vector2();
+  const target = (key) => {
+    let rt = depthRef[key];
+    if (!rt || rt.width !== rsz.x || rt.height !== rsz.y) {
+      if (rt) { rt.depthTexture.dispose(); rt.dispose(); }
+      rt = depthRef[key] = new THREE.WebGLRenderTarget(rsz.x, rsz.y);
+      rt.depthTexture = new THREE.DepthTexture(rsz.x, rsz.y); rt.depthTexture.type = THREE.UnsignedIntType;
+      rt.depthTexture.minFilter = rt.depthTexture.magFilter = THREE.NearestFilter;
+    }
+    return rt;
+  };
+  // the feet region on screen (both feet, 30 cm around the foot bones, a little more above), in pixels of the depth target
+  const feet = (camera) => {
+    _box.makeEmpty();
+    for (const m of depthRef.shoes.meshes) {
+      const bone = m.skeleton.bones[m.userData.podmFoot]; if (!bone) return null;
+      bone.getWorldPosition(_bp);
+      _box.expandByPoint(_v.set(_bp.x - 0.3, _bp.y - 0.12, _bp.z - 0.3)); _box.expandByPoint(_v.set(_bp.x + 0.3, _bp.y + 0.32, _bp.z + 0.3));
+    }
+    camera.updateMatrixWorld(); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    let x0 = 1, x1 = -1, y0 = 1, y1 = -1;
+    for (let i = 0; i < 8; i++) {
+      _v.set(i & 1 ? _box.max.x : _box.min.x, i & 2 ? _box.max.y : _box.min.y, i & 4 ? _box.max.z : _box.min.z).applyMatrix4(camera.matrixWorldInverse);
+      if (_v.z > -camera.near) return null;                                // a corner behind the camera: no clipping region, use the whole target
+      _v.applyMatrix4(camera.projectionMatrix);
+      x0 = Math.min(x0, _v.x); x1 = Math.max(x1, _v.x); y0 = Math.min(y0, _v.y); y1 = Math.max(y1, _v.y);
+    }
+    x0 = Math.max(-1, x0); y0 = Math.max(-1, y0); x1 = Math.min(1, x1); y1 = Math.min(1, y1);
+    if (x1 <= x0 || y1 <= y0) return 'none';
+    return [x0, y0, x1, y1];
+  };
+  const pixels = (r) => {                                                    // the region in pixels of the depth target
+    const W = rsz.x, H = rsz.y, px = 4;
+    const L = Math.max(0, Math.floor((r[0] * 0.5 + 0.5) * W) - px), B = Math.max(0, Math.floor((r[1] * 0.5 + 0.5) * H) - px);
+    return [L, B, Math.min(W, Math.ceil((r[2] * 0.5 + 0.5) * W) + px) - L, Math.min(H, Math.ceil((r[3] * 0.5 + 0.5) * H) + px) - B];
+  };
+  renderer.render = (scene, camera) => {
+    const sh = depthRef.shoes, run = !depthRef.off && !depthRef.busy && depthRef.meshes && sh && sh.shoeU && sh.shoeU.uShoeOn.value > 0.5 && tuckOn.value > 0.5 &&
+      !renderer.getRenderTarget() && onScreen(sh.meshes[0], scene) && depthRef.meshes.some((m) => onScreen(m, scene));
+    if (run) {
+      depthRef.busy = true;
+      const t0 = performance.now();
+      try {
+        renderer.getDrawingBufferSize(size);
+        const ndc = feet(camera);
+        const sc = ndc && ndc !== 'none' && (ndc[2] - ndc[0]) * 0.5 > SHOE.closeUp ? 1 : SHOE.depthScale;   // the feet fill the screen: a full-size target keeps the edge clean
+        rsz.set(Math.max(1, Math.round(size.x * sc)), Math.max(1, Math.round(size.y * sc)));
+        const reg = ndc && ndc !== 'none' ? pixels(ndc) : ndc;
+        const bg = scene.background, auto = renderer.shadowMap.autoUpdate;
+        scene.background = null; renderer.shadowMap.autoUpdate = false;
+        [['rtA', depthRef.meshes], ['rtB', depthRef.meshes.concat(depthRef.skin)]].forEach(([key, list]) => {
+          const rt = target(key);
+          if (reg === 'none') { rt.scissorTest = false; renderer.setRenderTarget(rt); renderer.clear(); renderer.setRenderTarget(null); return; }
+          const keep = new Set(list), hid = [];
+          scene.traverse((o) => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && !keep.has(o) && o.visible) { o.visible = false; hid.push(o); } });
+          rt.scissorTest = false; renderer.setRenderTarget(rt); renderer.clear();      // whole target cleared (cheap at half size), then only the feet region drawn
+          if (reg) { rt.scissor.set(reg[0], reg[1], reg[2], reg[3]); rt.scissorTest = true; renderer.setRenderTarget(rt); }
+          orig(scene, camera); renderer.setRenderTarget(null);
+          for (const o of hid) o.visible = true;
+        });
+        scene.background = bg; renderer.shadowMap.autoUpdate = auto;
+        depthU.uTrDepth.value = depthRef.rtA.depthTexture; depthU.uBdDepth.value = depthRef.rtB.depthTexture;
+        depthU.uTrRes.value.copy(size); depthU.uTrTex.value.set(1 / rsz.x, 1 / rsz.y); depthU.uTrCam.value.set(camera.near, camera.far);
+      } finally { depthRef.busy = false; }
+      depthRef.ms += performance.now() - t0; depthRef.frames++;
+    } else if (depthU.uTrDepth.value && !depthRef.busy) { depthU.uTrDepth.value = depthU.uBdDepth.value = null; }
+    return orig(scene, camera);
+  };
+}
+export const shoeDepthStats = depthRef;
+// set the hem table of the shoe piece for the worn bottom (null: the shoe is drawn whole)
+export function tuckShoes(shoes, bottom, skin) {
+  const u = shoes.shoeU;
+  if (!u) return;
+  if (!bottom) { u.uShoeOn.value = 0; depthRef.meshes = null; depthRef.shoes = null; return; }
+  const h = (bottom.shoeHem ||= legHems(bottom));
+  u.uShoeWall.value = h.wallTex; u.uShoeLine.value = h.lineTex; u.uLegC.value.copy(h.centre);
+  const o = typeof bottom.item.shoeTuck === 'object' ? bottom.item.shoeTuck : {};            // catalog "shoeTuck": true, or { lift, inset, reachBack, reachFront } for a trouser whose hem needs other values
+  u.uShoeP.value.set(o.reachBack ?? SHOE.reachBack, o.reachFront ?? SHOE.reachFront, o.lift ?? SHOE.lift, o.inset ?? SHOE.inset);
+  u.uShoeOn.value = h.legs.some(Boolean) ? 1 : 0;
+  depthRef.meshes = u.uShoeOn.value ? bottom.meshes : null; depthRef.shoes = shoes;
+  depthRef.skin = skin || [];
+  followShoes(shoes, bottom);
+}
+// every frame (after the pose): the hem line of each leg opening in its posed shape, seen from the shoe's foot bone
+const _skin = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _p = new THREE.Vector3();
+export function followShoes(shoes, bottom) {
+  const u = shoes.shoeU, h = bottom && bottom.shoeHem;
+  if (!u || !h || !u.uShoeOn.value) return;
+  const { bins } = SHOE;
+  for (const m of bottom.meshes) m.skeleton.update();
+  let moved = false;
+  h.legs.forEach((leg, row) => {
+    const sm = shoes.meshes.find((m) => m.userData.podmLeg === row);
+    if (!leg || !sm) return;
+    sm.skeleton.update();
+    _skin.fromArray(sm.skeleton.boneMatrices, sm.userData.podmFoot * 16).premultiply(sm.bindMatrixInverse).premultiply(sm.matrixWorld);   // rest -> posed, rigid with the foot
+    _inv.copy(_skin).invert();
+    // posed height (in the frame of the foot) of every cuff-band vertex; the hem line of a direction = the lowest of them within +-SHOE.minw directions
+    const M = leg.mem, n = M.vert.length, low = new Float32Array(bins).fill(Infinity); let dx = 0, dz = 0;
+    for (let i = 0; i < n; i++) {
+      const tm = bottom.meshes[M.mesh[i]];
+      tm.applyBoneTransform(M.vert[i], _p.fromBufferAttribute(tm.geometry.attributes.position, M.vert[i])).applyMatrix4(tm.matrixWorld).applyMatrix4(_inv);
+      if (_p.y < low[M.bin[i]]) low[M.bin[i]] = _p.y;
+      dx += _p.x - M.x[i]; dz += _p.z - M.z[i];
+    }
+    if (!n) return;
+    const raw = new Float32Array(bins).fill(Infinity), W = SHOE.minw;
+    for (let k = 0; k < bins; k++) for (let j = -W; j <= W; j++) raw[k] = Math.min(raw[k], low[(k + j + bins) % bins]);
+    for (let k = 0; k < bins; k++) if (raw[k] === Infinity) {              // a direction with no cloth near takes the nearest filled ones, linear
+      let a = 1, b = 1;
+      while (raw[(k - a + bins) % bins] === Infinity && a < bins) a++;
+      while (raw[(k + b) % bins] === Infinity && b < bins) b++;
+      raw[k] = (raw[(k - a + bins) % bins] * b + raw[(k + b) % bins] * a) / (a + b);
+    }
+    const cx = leg.cx + dx / n, cz = leg.cz + dz / n;                      // the leg opening moves sideways against the foot (ankle bends): the cut circle moves with it
+    if (row === 0) { u.uLegC.value.x = cx; u.uLegC.value.y = cz; } else { u.uLegC.value.z = cx; u.uLegC.value.w = cz; }
+    const sm_ = SHOE.smooth;
+    for (let k = 0; k < bins; k++) { let sum = 0; for (let j = -sm_; j <= sm_; j++) sum += raw[(k + j + bins) % bins]; h.lineData[(row * bins + k) * 4] = sum / (2 * sm_ + 1); }
+    moved = true;
+  });
+  if (moved) h.lineTex.needsUpdate = true;
 }
 
 function patch(material) {
