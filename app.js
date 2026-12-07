@@ -32,7 +32,7 @@ if (SHOT) document.body.classList.add('shot');
 //   assets/outfits_male.json: { body: { glb, scene?, ready }, colors?: <colours list url>, default: {...}, items: [...] }
 // While ready is false (or the file is missing) the boy's card is shown dimmed as "Coming soon" and nothing is loaded.
 // His body only loads when his card is tapped. Test hooks while his files are not there: ?boyglb=<body glb> ?boycat=<catalog>.
-const BOY_CAT_URL = Q.get('boycat') || 'assets/outfits_male.json?v=07e547a181';
+const BOY_CAT_URL = Q.get('boycat') || 'assets/outfits_male.json?v=8548b3b3f3';
 const BOY_COLOR_LISTS = ['assets/colors_male.json?v=9cba2b6874'];                // (named here for the site build)
 let boyCat = null;
 try { const r = await fetch(BOY_CAT_URL); if (r.ok) boyCat = await r.json(); } catch (err) { /* no boy catalog: his card stays "Coming soon" */ }

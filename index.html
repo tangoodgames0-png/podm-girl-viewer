@@ -121,8 +121,8 @@
   var put = function (u, as, low, done) {
     var l = document.createElement('link'); l.rel = 'preload'; l.as = as; if (as === 'fetch') l.crossOrigin = 'anonymous'; if (low) l.fetchPriority = 'low';
     if (done) { l.onload = l.onerror = done; } l.href = u; document.head.appendChild(l); };
-  var common = ["assets/outfits.json?v=a992e7c7bf","assets/outfits_male.json?v=07e547a181"], small = boy ? ["assets/scene_podm_boy_v1.json?v=4b1f3e8b03","assets/colors_male.json"] : ["assets/colors.json?v=10314d3995","assets/scene_podm_v1.json?v=edd3bc4981"], body = boy ? "assets/podm_boy_v1.glb?v=6ccdf8ca39" : "assets/podm_v1.glb?v=6069e36c79",
-      pieces = boy ? ["assets/outfit_classic-navy-male-top.glb?v=08cb6bd4a7","assets/outfit_core-black-male-pants.glb?v=4d6a63a0c0","assets/outfit_starter-white-male-shoes.glb?v=10772898c3","assets/hair_boy_crop.glb?v=7a145f1ffa"] : ["assets/outfit_podm-basic-top.glb?v=a63addcc34","assets/outfit_podm-basic-pants.glb?v=8589fa010d","assets/outfit_podm-basic-shoes.glb?v=b4814c512b"], imgs = boy ? ["assets/color_hair_dark-chocolate_tripo_boy_crop.jpg?v=e53f076bd0"] : [], late = boy ? [] : ["assets/hair_bun_HatOn.glb?v=120485c3cc"], room = "assets/scene_dressing_room_v1.glb?v=6e45aee36b";
+  var common = ["assets/outfits.json?v=a992e7c7bf","assets/outfits_male.json?v=8548b3b3f3"], small = boy ? ["assets/scene_podm_boy_v1.json?v=4b1f3e8b03","assets/colors_male.json"] : ["assets/colors.json?v=10314d3995","assets/scene_podm_v1.json?v=edd3bc4981"], body = boy ? "assets/podm_boy_v1.glb?v=6ccdf8ca39" : "assets/podm_v1.glb?v=6069e36c79",
+      pieces = boy ? ["assets/outfit_classic-navy-male-top.glb?v=08cb6bd4a7","assets/outfit_core-black-male-pants.glb?v=4d6a63a0c0","assets/outfit_starter-white-male-shoes.glb?v=10772898c3","assets/hair_boy_crop.glb?v=0e3adb3325"] : ["assets/outfit_podm-basic-top.glb?v=a63addcc34","assets/outfit_podm-basic-pants.glb?v=8589fa010d","assets/outfit_podm-basic-shoes.glb?v=b4814c512b"], imgs = boy ? ["assets/color_hair_dark-chocolate_tripo_boy_crop.jpg?v=e53f076bd0"] : [], late = boy ? [] : ["assets/hair_bun_HatOn.glb?v=120485c3cc"], room = "assets/scene_dressing_room_v1.glb?v=6e45aee36b";
   // in order: catalogs and the body first (the first picture waits for the body), then its default pieces while the body is decoded, then the room and the other pieces
   common.concat(small).forEach(function (u) { put(u, 'fetch'); });
   put(body, 'fetch', false, function () {
@@ -205,6 +205,6 @@
     <button id="next">Next</button>
   </section>
 </div>
-<script type="module" src="./app.js?v=7894004445"></script>
+<script type="module" src="./app.js?v=26c6e1207c"></script>
 </body>
 </html>
