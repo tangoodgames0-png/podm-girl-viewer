@@ -26,26 +26,17 @@ if (SHOT) document.body.classList.add('shot');
 // speed: how fast the body plays its idle (1 = as made; the user found Idle_F_Toon too fast, 2026-12-04).
 // Blinks always play at real speed. ?speed=0.6 to try another speed.
 //
-// Two characters (Body type tab): the girl (key '1', PODM_Girl v1) and the boy (key 'boy', PODM Boy v1). Each has its own
-// catalog (assets/outfits.json / assets/outfits_male.json), hairstyles, colours and default outfit. ?body=boy starts with the
-// boy. The boy's catalog file also says where his body is and whether it is there yet:
-//   assets/outfits_male.json: { body: { glb, scene?, ready }, colors?: <colours list url>, default: {...}, items: [...] }
-// While ready is false (or the file is missing) the boy's card is shown dimmed as "Coming soon" and nothing is loaded.
-// His body only loads when his card is tapped. Test hooks while his files are not there: ?boyglb=<body glb> ?boycat=<catalog>.
-const BOY_CAT_URL = Q.get('boycat') || 'assets/outfits_male.json?v=2cb971e3f6';
-const BOY_COLOR_LISTS = ['assets/colors_male.json?v=fa110ab52e'];                // (named here for the site build)
-let boyCat = null;
-try { const r = await fetch(BOY_CAT_URL); if (r.ok) boyCat = await r.json(); } catch (err) { /* no boy catalog: his card stays "Coming soon" */ }
-const BODY = (boyCat && boyCat.body) || {};
+// GIRL ONLY (user order 8 Dec): the app shows the girl (key '1', PODM_Girl v1) and nothing else: no Body type tab, no second
+// catalog, body or colour list is requested. The other character's files stay in the project; app.js and app.html from before
+// this change are in assets/backup_20261208_girl_only/.
+const boyCat = null;
 const VERS = {
-  1: { glb: 'assets/podm_v1.glb?v=f3a40fea31', scene: 'assets/scene_podm_v1.json?v=47910fb0e5', look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75,
+  1: { glb: 'assets/podm_v1.glb?v=f00afbd855', scene: 'assets/scene_podm_v1.json?v=f12ed2c081', look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75,
     gender: 'girl', title: 'PODM Girl', short: 'Girl', ready: true },
-  boy: { glb: Q.get('boyglb') || BODY.glb || 'assets/podm_boy_v1.glb?v=b3dc2e0118', scene: BODY.scene || null, look: { c: 1.15, s: 1.05 }, label: 'v1', speed: 0.75,
-    gender: 'boy', title: 'PODM Boy', short: 'Boy', ready: !!Q.get('boyglb') || !!BODY.ready, lazy: true },
 };
 const CARDS = Object.keys(VERS);                                         // the Body type cards
 const ORDER = CARDS.filter((k) => VERS[k].ready);                        // the bodies that exist
-let current = Q.get('body') === 'boy' && VERS.boy.ready ? 'boy' : ORDER.includes(Q.get('v')) && !VERS[Q.get('v')].lazy ? Q.get('v') : '1';
+let current = ORDER.includes(Q.get('v')) ? Q.get('v') : '1';
 
 // hairstyles of the Hair tab: the model's own hair first, then stand-alone hair files.
 // A hair file = the character's armature (same bone names and rest pose as podm_v1.glb) + one skinned mesh with "Hair" in its
@@ -84,8 +75,8 @@ const TRIPO_SPRING = { maxAngle: Number(Q.get('smax') ?? 28) * Math.PI / 180, st
 // the body file (id 'bun', default), Ponytail / Braids = the 4 Dec files with the springs they had. The Tripo files (hair_girl_*.glb) stay on disk, unused.
 // Bob: still on hold (not listed). Colour maps: assets/colors.json = the one from before the Tripo hair (the Tripo maps are in colors.tripo_girl.json).
 const GIRL_HAIRS = [
-  { id: 'bob_tripo', label: 'Bob', glb: 'assets/hair_girl_bob_tripo.glb?v=e3bd6414d7', hatOffset: {"matrix":[1.01657613,0.0008543,-0.00008421,0,-0.00076741,0.9075114,-0.05736996,0,0.00002334,0.06699209,0.96141707,0,0.00168479,0.04007676,0.00342228,1]} },
-  { id: 'high_ponytail', label: 'High Ponytail', glb: 'assets/hair_girl_high_ponytail.glb?v=a5c4ad1e0f', hatOffset: {"matrix":[1.01657613,0.0008543,-0.00008421,0,-0.00076741,0.9075114,-0.05736996,0,0.00002334,0.06699209,0.96141707,0,0.00173154,0.04007676,0.00342228,1]} },
+  { id: 'bob_tripo', label: 'Bob', glb: 'assets/hair_girl_bob_tripo.glb?v=3481423157', hatOffset: {"matrix":[1.01657613,0.0008543,-0.00008421,0,-0.00076741,0.9075114,-0.05736996,0,0.00002334,0.06699209,0.96141707,0,0.00168479,0.04007676,0.00342228,1]} },
+  { id: 'high_ponytail', label: 'High Ponytail', glb: 'assets/hair_girl_high_ponytail.glb?v=1973da34aa', hatOffset: {"matrix":[1.01657613,0.0008543,-0.00008421,0,-0.00076741,0.9075114,-0.05736996,0,0.00002334,0.06699209,0.96141707,0,0.00173154,0.04007676,0.00342228,1]} },
   { id: 'girl3_braids', label: 'Braids', glb: 'assets/hair_girl3_braids.glb?v=3f8cf49939', hatOffset: {"matrix":[1.01657613,0.0008543,-0.00008421,0,-0.00076741,0.9075114,-0.05736996,0,0.00002334,0.06699209,0.96141707,0,-0.00153195,0.04007676,0.00342228,1]} },
 ];
 // The boy: his own hair (id 'bun' always means "the hair that is in the body file") and whatever his catalog lists under
@@ -113,7 +104,7 @@ info.outfit = []; info.outfitErrors = [];
 //     'hair_bob.glb': {...} } }], eye: [{ id, name, default?, swatch: {mid, rim}, maps: { 'podm_v1.glb': { PODM_Eye: ... } } }] }
 // A colour swaps the colour picture of the named materials ('Skin_*' = every material starting with Skin_: the brows are on
 // the skin picture). The default colour is the model's own picture. ?hairColor=<id>&eyeColor=<id> picks them from the address.
-const COLORS_URL = 'assets/colors.json?v=86fa69899d';
+const COLORS_URL = 'assets/colors.json?v=1480d163ba';
 let colorList = null;
 let look = { hair: null, eye: null };                                    // the chosen colours of the character on stage
 const colorLoading = { hair: false, eye: false };
@@ -1220,7 +1211,7 @@ const view = { az: rad(Number(Q.get('az') || 0)), pol: rad(85), c: new THREE.Vec
 const goal = { az: view.az, tilt: 0, zoom: 0 };
 // QC tooling (debug only): ?debug&el=<degrees> = camera elevation (0 = level, + from above, - from below, -85..85); without it nothing changes
 const EL_DEBUG = Q.has('debug') && Q.has('el') && Number.isFinite(Number(Q.get('el'))) ? Math.max(-85, Math.min(85, Number(Q.get('el')))) : null;
-let W = 1, H = 1, tab = 'body', whole = false;
+let W = 1, H = 1, tab = 'hair', whole = false;
 // locked camera (user, 5 Dec): always the whole-body front frame; drag only turns her left/right (360°), and she springs
 // back to the front as soon as the finger lets go. No zoom, no tilt, tabs don't move the camera. ?shot / ?free = the old free camera.
 const LOCK = !SHOT && !Q.has('free');
@@ -1412,16 +1403,12 @@ function queueHairThumb(L, id) {
 const FEMALE_ICON = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -8 140 140"><g fill="none" stroke="#121212" stroke-width="7" stroke-linecap="round">'
   + '<circle cx="50" cy="38" r="20"/><path d="M50 58v26M38 73h24"/></g></svg>')}`;
-// ... and the male symbol (♂), the same size, ink and stroke
-const MALE_ICON = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -8 140 140"><g fill="none" stroke="#121212" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">'
-  + '<circle cx="44" cy="62" r="20"/><path d="M58 48L84 22M62 22H84V44"/></g></svg>')}`;
-VERS[1].icon = FEMALE_ICON; VERS.boy.icon = MALE_ICON;
+VERS[1].icon = FEMALE_ICON;
 
 // ---------- sheet: tabs, cards, Next ----------
-const TABS = ['body', 'hair', 'tops', 'bottoms', 'shoes'];
+const TABS = ['hair', 'tops', 'bottoms', 'shoes'];
 function setTabs() {                                                     // Head / Extras only when the catalog of the character on stage has such pieces
-  TABS.length = 5;
+  TABS.length = 4;
   for (const t of OPTIONAL_TABS) {
     const has = !!catalog && catalog.items.some((it) => TAB_SLOTS[t](it.slot) && !it.hidden);
     if (has) TABS.push(t);
@@ -1441,7 +1428,7 @@ function useProfile(g) {
   info.colors = look; info.hairs = P.hairsLoaded;
   topLayer = 'top';
   setTabs();
-  if (!TABS.includes(tab)) setTab('body', false);
+  if (!TABS.includes(tab)) setTab('hair', false);
 }
 function pickHair(id) {
   const L = loaded[current];
@@ -1590,7 +1577,7 @@ document.querySelectorAll('#tabs button').forEach((b) => { b.onclick = () => set
 nextBtn.onclick = () => {
   const i = TABS.indexOf(tab);
   if (i < TABS.length - 1) setTab(TABS[i + 1]);
-  else { setTab('body', false); sheet.classList.add('collapsed'); }
+  else { setTab('hair', false); sheet.classList.add('collapsed'); }
 };
 // the handle: tap to open / close, or drag it up / down
 const grab = $('grab');
@@ -1647,7 +1634,6 @@ async function pick(k) {
   const was = VERS[current].gender;
   if (loaded[k] && loaded[k].dressed) { useProfile(VERS[k].gender); show(k, true); return; }
   switching = true; pending = k;
-  if (tab !== 'body') setTab('body', false);
   renderGrid();
   try {
     const L = await ensureLoaded(k);

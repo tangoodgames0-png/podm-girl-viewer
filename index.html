@@ -119,18 +119,17 @@
 </script>
 <script data-perf-hints>
 (function () {
-  var q = new URLSearchParams(location.search), boy = q.get('body') === 'boy', ls = null; try { ls = localStorage.getItem('podm_room'); } catch (e) {}
+  var q = new URLSearchParams(location.search), ls = null; try { ls = localStorage.getItem('podm_room'); } catch (e) {}
   var wantRoom = q.get('scene') === null ? ls === '1' : q.get('scene') === 'dressing_room_v1';
   var put = function (u, as, low, done) {
     var l = document.createElement('link'); l.rel = 'preload'; l.as = as; if (as === 'fetch') l.crossOrigin = 'anonymous'; if (low) l.fetchPriority = 'low';
     if (done) { l.onload = l.onerror = done; } l.href = u; document.head.appendChild(l); };
-  var common = ["assets/outfits.json?v=32183324fa","assets/outfits_male.json?v=2cb971e3f6"], small = boy ? ["assets/scene_podm_boy_v1.json?v=4b1f3e8b03","assets/colors_male.json"] : ["assets/colors.json?v=86fa69899d","assets/scene_podm_v1.json?v=47910fb0e5"], body = boy ? "assets/podm_boy_headb.glb?v=5f5ecbda5b" : "assets/podm_v1.glb?v=f3a40fea31",
-      pieces = boy ? ["assets/outfit_classic-navy-male-top.glb?v=08cb6bd4a7","assets/outfit_core-black-male-pants.glb?v=4d6a63a0c0","assets/outfit_starter-white-male-shoes.glb?v=10772898c3"] : ["assets/outfit_podm-basic-top.glb?v=a63addcc34","assets/outfit_podm-basic-pants.glb?v=8589fa010d","assets/outfit_podm-basic-shoes.glb?v=b4814c512b"], imgs = boy ? [] : [], late = boy ? [] : ["assets/hair_girl_high_ponytail.glb?v=a5c4ad1e0f"], room = "assets/scene_dressing_room_v1.glb?v=f0869c465d";
+  var common = ["assets/outfits.json?v=32183324fa"], small = ["assets/colors.json?v=1480d163ba","assets/scene_podm_v1.json?v=f12ed2c081"], body = "assets/podm_v1.glb?v=f00afbd855", pieces = ["assets/outfit_podm-basic-top.glb?v=a63addcc34","assets/outfit_podm-basic-pants.glb?v=8589fa010d","assets/outfit_podm-basic-shoes.glb?v=b4814c512b"], late = ["assets/hair_girl_high_ponytail.glb?v=1973da34aa"], room = "assets/scene_dressing_room_v1.glb?v=f0869c465d";
   // in order: catalogs and the body first (the first picture waits for the body), then its default pieces while the body is decoded, then the room and the other pieces
   common.concat(small).forEach(function (u) { put(u, 'fetch'); });
   put(body, 'fetch', false, function () {
-    var left = pieces.length + imgs.length, then = function () { if (--left > 0) return; if (room && wantRoom) put(room, 'fetch', true); late.forEach(function (u) { put(u, 'fetch', true); }); };
-    pieces.forEach(function (u) { put(u, 'fetch', false, then); }); imgs.forEach(function (u) { var i = new Image(); i.onload = i.onerror = then; i.src = u; });
+    var left = pieces.length, then = function () { if (--left > 0) return; if (room && wantRoom) put(room, 'fetch', true); late.forEach(function (u) { put(u, 'fetch', true); }); };
+    pieces.forEach(function (u) { put(u, 'fetch', false, then); });
     if (!left) then();
   });
 })();
@@ -175,11 +174,7 @@
   <section id="sheet" aria-label="Customize">
     <button id="grab" aria-label="Show or hide the panel"><i></i></button>
     <nav id="tabs" role="tablist">
-      <button role="tab" data-tab="body" aria-selected="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12.5" r="7.3"/><path d="M4.9 11c2.7-.2 4.8-1.5 6.3-3.8 1.6 2.4 4.1 3.7 7.2 3.9"/><path d="M9.2 15.3c.8.8 1.7 1.2 2.8 1.2s2-.4 2.8-1.2"/></svg>
-        <span>Body type</span>
-      </button>
-      <button role="tab" data-tab="hair" aria-selected="false">
+      <button role="tab" data-tab="hair" aria-selected="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6.2 15.5C4.6 9.6 7.4 4.6 12 4.6s7.4 5 5.8 10.9"/><path d="M7.4 10.6c2.6-.4 4.6-1.8 5.9-4.1.9 2 2.4 3.4 4.4 4"/><path d="M6.2 15.5c.2 2.3 1.2 3.9 2.6 4.6M17.8 15.5c-.2 2.3-1.2 3.9-2.6 4.6"/><circle cx="12" cy="13.6" r="0.1"/></svg>
         <span>Hair</span>
       </button>
@@ -208,6 +203,6 @@
     <button id="next">Next</button>
   </section>
 </div>
-<script type="module" src="./app.js?v=45436623b6"></script>
+<script type="module" src="./app.js?v=f5dca5d457"></script>
 </body>
 </html>
